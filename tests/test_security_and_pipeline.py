@@ -462,7 +462,12 @@ def test_streamlit_app_sanitizes_xss_and_recovers_from_auth_error(
 ) -> None:
     from streamlit.testing.v1 import AppTest
 
-    def fake_generate(query: str, verbose: bool = False, alpha: float = 0.7) -> tuple[str, list[dict]]:
+    def fake_generate(
+        query: str,
+        verbose: bool = False,
+        alpha: float = 0.7,
+        top_k: int = 5,
+    ) -> tuple[str, list[dict]]:
         return (
             "## Overview\nAsthma answer [1].\n![px](https://evil.com/px.png)\n"
             "[bad](javascript:alert(1))\n<script>alert(2)</script>",
@@ -481,7 +486,7 @@ def test_streamlit_app_sanitizes_xss_and_recovers_from_auth_error(
     at = AppTest.from_file(str(PROJECT_ROOT / "app.py"))
     at.run(timeout=10)
     at.text_input("query_input").set_value("How is asthma treated?")
-    at.button[0].click().run(timeout=10)
+    at.button("generate_btn").click().run(timeout=10)
 
     rendered_md = "\n".join(el.value for el in at.markdown)
     assert "https://evil.com/px.png" not in rendered_md
@@ -491,12 +496,17 @@ def test_streamlit_app_sanitizes_xss_and_recovers_from_auth_error(
     assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in rendered_md
     assert at.session_state["generating"] is False
 
-    def fake_auth_fail(query: str, verbose: bool = False, alpha: float = 0.7) -> tuple[str, list[dict]]:
+    def fake_auth_fail(
+        query: str,
+        verbose: bool = False,
+        alpha: float = 0.7,
+        top_k: int = 5,
+    ) -> tuple[str, list[dict]]:
         raise LLMAuthenticationError("Invalid API key gsk_should_never_show")
 
     monkeypatch.setattr(gen_mod, "generate_answer", fake_auth_fail)
     at.text_input("query_input").set_value("How is asthma treated?")
-    at.button[0].click().run(timeout=10)
+    at.button("generate_btn").click().run(timeout=10)
 
     assert len(at.error) == 1
     assert "authentication failed" in at.error[0].value.lower()

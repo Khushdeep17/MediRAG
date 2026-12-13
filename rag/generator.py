@@ -164,6 +164,7 @@ def generate_answer(
     query: str,
     verbose: bool = False,
     alpha: float = 0.7,
+    top_k: int = TOP_K_CONTEXT,
 ) -> tuple[str, list[dict[str, Any]]]:
     """Validate input, retrieve context chunks, and generate a grounded medical answer."""
     validated_query = validate_query(query)
@@ -171,7 +172,7 @@ def generate_answer(
     retrieved_chunks = hybrid_search(
         validated_query,
         alpha=alpha,
-        top_k=TOP_K_CONTEXT,
+        top_k=top_k,
         return_results=True,
         verbose=verbose,
     )
@@ -179,7 +180,7 @@ def generate_answer(
     if not retrieved_chunks:
         return "No relevant context retrieved.", []
 
-    retrieved_chunks = retrieved_chunks[:TOP_K_CONTEXT]
+    retrieved_chunks = retrieved_chunks[:top_k]
     context_text = format_context(retrieved_chunks)
     prompt = build_prompt(validated_query, context_text)
 

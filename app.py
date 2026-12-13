@@ -1,12 +1,15 @@
-"""Streamlit web interface for MediRAG grounded medical QA."""
+"""Streamlit clinical workspace for MediRAG grounded medical QA."""
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import sys
 import time
+from pathlib import Path
+from typing import Any
 
 import streamlit as st
 
@@ -16,7 +19,7 @@ if PROJECT_ROOT not in sys.path:
 
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
-from rag.generator import generate_answer
+from rag import generator as rag_generator
 from rag.security import (
     MAX_QUERY_CHARS,
     ArtifactValidationError,
@@ -30,6 +33,14 @@ from rag.security import (
 from retrieval.dense import artifacts_present
 
 logger = logging.getLogger(__name__)
+
+SAMPLE_QUERIES: tuple[str, ...] = (
+    "How is asthma treated?",
+    "What are the symptoms of Parkinson disease?",
+    "How does portal hypertension develop?",
+    "What causes iron deficiency anemia?",
+    "What is the mechanism behind refeeding syndrome in malnourished patients?",
+)
 
 
 def _silence_transformers_alias_watcher() -> None:
@@ -50,13 +61,45 @@ def clean_display_answer(raw_answer: str) -> str:
     return sanitize_markdown_output(cleaned)
 
 
-def render_source_chunk_html(content: str, max_chars: int = 800) -> str:
+def render_source_chunk_html(content: str, max_chars: int = 2000) -> str:
     """Return HTML-escaped retrieved chunk markup safe for unsafe_allow_html rendering."""
     safe_text = escape_html(str(content or "")[:max_chars])
     return (
-        '<div style="font-size:13px;line-height:1.7;color:#a8bfd8;'
+        '<div style="font-size:13.5px;line-height:1.72;color:#b8cce0;'
         f'white-space:pre-wrap;overflow-wrap:anywhere;">{safe_text}</div>'
     )
+
+
+def build_source_header_html(idx: int, chunk: dict[str, Any]) -> str:
+    """Render an escaped split header bar above each retrieved source passage."""
+    chap_num = escape_html(chunk.get("chapter_number", "?"))
+    chap_title = escape_html(str(chunk.get("chapter_title", "Unknown")).replace("\n", " ").strip())
+    chunk_id = escape_html(chunk.get("chunk_id", f"{chap_num}_{idx - 1}"))
+    score_val = chunk.get("score")
+    score_txt = f"RRF {float(score_val):.4f}" if isinstance(score_val, (int, float)) else "Retrieved"
+    return (
+        '<div class="source-header">'
+        f"<span><b>[{idx}] Ch. {chap_num}</b> &middot; {chap_title}</span>"
+        f'<span class="source-meta">Chunk <code>{chunk_id}</code> &middot; <b>{escape_html(score_txt)}</b></span>'
+        "</div>"
+    )
+
+
+def build_citation_pills_html(
+    cited_numbers: list[int],
+    retrieved_chunks: list[dict[str, Any]],
+) -> str:
+    """Render HTML-escaped citation pills mapping inline [N] markers to Merck chapters."""
+    pills: list[str] = []
+    for num in cited_numbers:
+        if 0 < num <= len(retrieved_chunks):
+            chunk = retrieved_chunks[num - 1]
+            chap = escape_html(chunk.get("chapter_number", "?"))
+            title = escape_html(str(chunk.get("chapter_title", "Unknown")))
+            pills.append(f'<span class="pill pill-cyan">[{num}] Ch. {chap} &mdash; {title}</span>')
+        else:
+            pills.append(f'<span class="pill pill-red">[{num}] Unmapped citation</span>')
+    return f'<div class="pill-row">{"".join(pills)}</div>'
 
 
 def build_chip_html(label: str, ok: bool, true_text: str, false_text: str) -> str:
@@ -70,9 +113,44 @@ def build_chip_html(label: str, ok: bool, true_text: str, false_text: str) -> st
     )
 
 
+def _get_manifest_info() -> dict[str, Any]:
+    """Read local index_manifest.json metadata if present."""
+    manifest_path = Path(PROJECT_ROOT) / "data" / "processed" / "index_manifest.json"
+    if manifest_path.is_file():
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except (OSError, ValueError, TypeError):
+            pass
+    return {}
+
+
+def _get_indexed_chunk_label(manifest: dict[str, Any]) -> str:
+    """Return formatted active chunk count label from index_manifest.json."""
+    try:
+        count = int(manifest.get("chunk_count", 0))
+    except (ValueError, TypeError):
+        count = 0
+    if count > 0:
+        return f"{count:,} Passages"
+    return "4,195 Passages" if artifacts_present() else "Not Indexed"
+
+
+def set_example(text: str) -> None:
+    """Populate the query input with an example question."""
+    st.session_state.query_input = text
+
+
+def clear_workspace() -> None:
+    """Reset active query input and displayed result."""
+    st.session_state.query_input = ""
+    st.session_state.pop("last_run", None)
+
+
 # ── Page config ────────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="MediRAG",
+    page_title="MediRAG · Clinical Evidence QA",
     page_icon="⚕",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -86,44 +164,90 @@ st.markdown(
 
 :root {
     --bg: #0b1220;
-    --bg-gradient: radial-gradient(circle at 20% 20%, #0f1b32 0%, #0b1220 60%);
+    --bg-gradient: radial-gradient(circle at 18% 15%, #112240 0%, #0b1220 62%);
     --surface: #111c2e;
     --surface-light: #16263f;
-    --border: #1f2f4a;
+    --border: #1f3250;
     --accent: #00d4ff;
     --accent-soft: #0099cc;
     --text: #e6f1ff;
-    --muted: #a8bfd8;
+    --muted: #9eb7d2;
     --success: #00e676;
+    --warning: #f59e0b;
     --danger: #ff4d6d;
     --mono: 'JetBrains Mono', monospace;
     --sans: 'Inter', sans-serif;
-    --navy: #3b6fd4;
-    --navy-heading: #00b4e6;
 }
-
-.navy-heading { color: var(--navy) !important; }
 
 html, body, [class*="css"] {
     background: var(--bg-gradient) !important;
     color: var(--text) !important;
     font-family: var(--sans) !important;
 }
-.block-container { padding: 2rem 2.5rem 4rem !important; max-width: 1200px; }
-
-p, span, li, label,
-[data-testid="stMarkdownContainer"] p,
-[data-testid="stMarkdownContainer"] span,
-[data-testid="stText"] p {
-    color: var(--text) !important;
-}
+.block-container { padding: 1.8rem 2.4rem 3rem !important; max-width: 1220px; }
 
 [data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #0f1b32 0%, #0b1220 100%) !important;
+    background: linear-gradient(180deg, #0f1b32 0%, #09101d 100%) !important;
     border-right: 1px solid var(--border) !important;
 }
-[data-testid="stSidebar"] * { color: var(--text) !important; }
 
+/* ── Hero Header ── */
+.medirag-hero {
+    padding: 1.25rem 1.5rem;
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(0, 212, 255, 0.12), rgba(59, 130, 246, 0.08));
+    border: 1px solid rgba(0, 212, 255, 0.24);
+    margin-bottom: 1.15rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+.medirag-hero h1 {
+    margin: 0;
+    font-size: 1.7rem;
+    font-weight: 700;
+    color: #e6f1ff;
+    letter-spacing: -0.02em;
+}
+.medirag-hero p {
+    margin: 0.35rem 0 0 0;
+    font-size: 0.92rem;
+    color: var(--muted);
+}
+
+/* ── Pills & Chips ── */
+.pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-top: 0.8rem;
+}
+.pill {
+    display: inline-block;
+    padding: 0.22rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.77rem;
+    font-weight: 500;
+    font-family: var(--mono);
+    background: rgba(148, 163, 184, 0.14);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    color: #d6e6f7;
+}
+.pill-green {
+    background: rgba(0, 230, 118, 0.12);
+    border-color: rgba(0, 230, 118, 0.35);
+    color: #00e676;
+}
+.pill-cyan {
+    background: rgba(0, 212, 255, 0.10);
+    border-color: rgba(0, 212, 255, 0.30);
+    color: #5ce1ff;
+}
+.pill-red {
+    background: rgba(255, 77, 109, 0.12);
+    border-color: rgba(255, 77, 109, 0.35);
+    color: #ff4d6d;
+}
+
+/* ── Text Input ── */
 [data-testid="stTextInput"],
 [data-testid="stTextInput"] > div,
 [data-testid="stTextInput"] > div > div {
@@ -132,37 +256,41 @@ p, span, li, label,
 [data-testid="stTextInput"] input {
     background: var(--surface-light) !important;
     border: 1px solid var(--border) !important;
-    border-radius: 8px !important;
+    border-radius: 10px !important;
     color: var(--text) !important;
-    padding: 0.8rem 1rem !important;
+    padding: 0.78rem 1rem !important;
     font-size: 15px !important;
 }
 [data-testid="stTextInput"] input:focus {
     border-color: var(--accent) !important;
-    box-shadow: 0 0 0 2px rgba(0,212,255,0.2) !important;
+    box-shadow: 0 0 0 2px rgba(0, 212, 255, 0.22) !important;
 }
-[data-testid="stTextInput"] input::placeholder { color: #4a6080 !important; }
+[data-testid="stTextInput"] input::placeholder { color: #546e8f !important; }
 
+/* ── Buttons ── */
 [data-testid="stButton"] button {
-    border-radius: 8px !important;
+    border-radius: 10px !important;
     font-family: var(--sans) !important;
     font-size: 13px !important;
-    padding: 0.55rem 1rem !important;
-    transition: all 0.2s ease;
+    padding: 0.58rem 0.95rem !important;
+    transition: all 0.18s ease;
 }
 [data-testid="stButton"] button[kind="primary"] {
     background: linear-gradient(90deg, #00d4ff, #0099cc) !important;
     color: #001825 !important;
     border: none !important;
-    font-weight: 600 !important;
+    font-weight: 700 !important;
+}
+[data-testid="stButton"] button[kind="primary"] * {
+    color: #001825 !important;
 }
 [data-testid="stButton"] button[kind="primary"]:hover {
     transform: translateY(-1px);
-    box-shadow: 0 4px 14px rgba(0,212,255,0.4) !important;
+    box-shadow: 0 4px 16px rgba(0, 212, 255, 0.38) !important;
 }
 [data-testid="stButton"] button[kind="primary"]:disabled {
     background: #0d3a4d !important;
-    color: #2a6a80 !important;
+    color: #367891 !important;
 }
 [data-testid="stButton"] button[kind="secondary"] {
     background: var(--surface-light) !important;
@@ -171,9 +299,40 @@ p, span, li, label,
 }
 [data-testid="stButton"] button[kind="secondary"]:hover {
     border-color: var(--accent) !important;
-    color: var(--text) !important;
 }
 
+/* ── Metrics & Cards ── */
+div[data-testid="stMetric"] {
+    background: rgba(22, 38, 63, 0.85);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 0.75rem 1rem;
+}
+.answer-card {
+    padding: 1.3rem 1.45rem;
+    border-radius: 12px;
+    background: linear-gradient(180deg, rgba(17, 28, 46, 0.95), rgba(15, 25, 42, 0.95));
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    margin-top: 0.35rem;
+}
+.source-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.58rem 0.9rem;
+    border-radius: 9px;
+    background: rgba(22, 38, 63, 0.85);
+    border: 1px solid var(--border);
+    margin-bottom: 0.45rem;
+    font-size: 0.87rem;
+    color: var(--text);
+}
+.source-meta {
+    color: var(--muted);
+    font-size: 0.80rem;
+    font-family: var(--mono);
+}
 .info-card {
     background: var(--surface-light);
     border: 1px solid var(--border);
@@ -184,40 +343,22 @@ p, span, li, label,
     font-size: 10px;
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    color: #a8bfd8 !important;
+    color: var(--muted);
     margin-bottom: 8px;
 }
 .info-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 5px 0;
+    padding: 6px 0;
     border-bottom: 1px solid var(--border);
-    font-size: 12px;
+    font-size: 13px;
 }
 .info-row:last-child { border-bottom: none; }
-.info-key   { color: #a8bfd8 !important; }
-.info-value { color: var(--text) !important; font-family: var(--mono); }
+.info-key   { color: var(--muted); }
+.info-value { color: var(--text); font-family: var(--mono); }
 
-.section-label {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--navy-heading) !important;
-    margin: 1.8rem 0 0.9rem;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-.section-label::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: var(--border);
-}
-
-.metric-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.metric-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 0.5rem; }
 .chip {
     padding: 6px 12px;
     border-radius: 20px;
@@ -228,30 +369,17 @@ p, span, li, label,
     align-items: center;
     gap: 5px;
 }
-.chip-green { background: rgba(0,230,118,0.08); color: #00e676 !important; border-color: rgba(0,230,118,0.25); }
-.chip-red   { background: rgba(255,77,109,0.08); color: #ff4d6d !important; border-color: rgba(255,77,109,0.25); }
-.chip-blue  { background: rgba(0,212,255,0.08);  color: #00d4ff !important; border-color: rgba(0,212,255,0.25); }
+.chip-green { background: rgba(0,230,118,0.08); color: #00e676; border-color: rgba(0,230,118,0.28); }
+.chip-red   { background: rgba(255,77,109,0.08); color: #ff4d6d; border-color: rgba(255,77,109,0.28); }
+.chip-blue  { background: rgba(0,212,255,0.08);  color: #00d4ff; border-color: rgba(0,212,255,0.28); }
 
 [data-testid="stExpander"] {
-    background: var(--surface-light) !important;
+    background: var(--surface) !important;
     border: 1px solid var(--border) !important;
     border-radius: 10px !important;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.85rem;
 }
-[data-testid="stExpander"] summary,
-[data-testid="stExpander"] summary * { color: var(--text) !important; }
-[data-testid="stExpander"] > div[data-testid="stExpanderDetails"] * {
-    color: #a8bfd8 !important;
-}
-
 hr { border-color: var(--border) !important; }
-[data-testid="stSpinner"] {
-    color: #00b4e6 !important;
-    font-weight: 600;
-}
-[data-testid="stSpinner"] * {
-    color: #00b4e6 !important;
-}
 #MainMenu, footer, header { visibility: hidden; }
 </style>
 """,
@@ -259,283 +387,314 @@ hr { border-color: var(--border) !important; }
 )
 
 
-# ══════════════════════════════════════════════════════════════════
-# SESSION STATE INIT
-# ══════════════════════════════════════════════════════════════════
-if "query_input" not in st.session_state:
-    st.session_state.query_input = ""
-if "generating" not in st.session_state:
-    st.session_state.generating = False
-
-
-# ══════════════════════════════════════════════════════════════════
-# SIDEBAR
-# ══════════════════════════════════════════════════════════════════
-with st.sidebar:
-    st.markdown(
-        """
-    <div style="padding:0.4rem 0 1.2rem">
-        <div style="font-size:19px;font-weight:600;color:#e6f1ff">⚕ MediRAG</div>
-        <div style="font-size:11px;color:#a8bfd8;margin-top:3px">Medical QA System</div>
-    </div>
-    """,
-        unsafe_allow_html=True,
-    )
-    st.markdown("---")
-
-    st.markdown(
-        '<div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:#a8bfd8;margin-bottom:8px">System Stack</div>',
-        unsafe_allow_html=True,
-    )
-    for label, value, color in [
-        ("Corpus", "Merck Manual", "#00d4ff"),
-        ("Chunks", "4,239 passages", "#00d4ff"),
-        ("Dense", "BGE-large (FAISS)", "#00e676"),
-        ("Sparse", "BM25", "#00e676"),
-        ("Fusion", "RRF α=0.7", "#00e676"),
-        ("Generator", "GPT-OSS-120B (Groq)", "#f59e0b"),
-    ]:
-        st.markdown(
-            f"""
-        <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #1f2f4a">
-            <span style="font-size:12px;color:#a8bfd8">{escape_html(label)}</span>
-            <span style="font-size:12px;color:{escape_html(color)};font-family:'JetBrains Mono',monospace">{escape_html(value)}</span>
-        </div>""",
-            unsafe_allow_html=True,
-        )
-
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown(
-        '<div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:#a8bfd8;margin-bottom:8px">Evaluation (offline)</div>',
-        unsafe_allow_html=True,
-    )
-    for label, value in [
-        ("Recall@10", "1.000"),
-        ("MRR", "0.883"),
-        ("NDCG@10", "0.918"),
-        ("Grounded", "~91%"),
-        ("Faith (LLM)", "4.1 / 5"),
-    ]:
-        st.markdown(
-            f"""
-        <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #1f2f4a">
-            <span style="font-size:12px;color:#a8bfd8">{escape_html(label)}</span>
-            <span style="font-size:12px;color:#e6f1ff;font-family:'JetBrains Mono',monospace">{escape_html(value)}</span>
-        </div>""",
-            unsafe_allow_html=True,
-        )
-
-    st.markdown(
-        """
-    <div style="margin-top:1.4rem;font-size:11px;color:#4a6080">
-        Built by <span style="color:#a8bfd8">Khushdeep Singh</span>
-    </div>""",
-        unsafe_allow_html=True,
-    )
-
-
-# ══════════════════════════════════════════════════════════════════
-# MAIN — HEADER
-# ══════════════════════════════════════════════════════════════════
-st.markdown(
-    """
-<div style="font-size:24px;
-            font-weight:700;
-            color:#00b4e6;
-            letter-spacing:-0.02em;
-            margin-bottom:6px;">
-    Medical Retrieval-Augmented QA
-</div>
-
-<div style="font-size:14px;
-            font-weight:500;
-            color:#4fa3c7;
-            margin-bottom:1.6rem;
-            line-height:1.6;">
-    Hybrid Dense + BM25 retrieval over the Merck Manual
-    &nbsp;·&nbsp; Citations map to retrieved source chunks
-    &nbsp;·&nbsp; Powered by GPT-OSS-120B on Groq
-</div>
-""",
-    unsafe_allow_html=True,
-)
-
-if not artifacts_present():
-    st.warning(
-        "Local chunks and FAISS index were not found (`index/faiss.index`, "
-        "`data/processed/merck_chunks_800_150.json`, `embeddings/ids.json`). "
-        "Run `notebooks/kaggle_t4x2_pipeline.ipynb` on Kaggle GPU T4 x2, download "
-        "`medirag_indexes.zip`, and extract it into the `MediRAG` root."
-    )
-
-
-def set_example(text: str) -> None:
-    """Populate the query input with an example question."""
-    st.session_state.query_input = text
-
-
-query = st.text_input(
-    "Medical Question",
-    placeholder="e.g. What causes iron deficiency anemia?",
-    label_visibility="collapsed",
-    key="query_input",
-    max_chars=MAX_QUERY_CHARS,
-)
-
-EXAMPLES = [
-    "How is asthma treated?",
-    "What are the symptoms of Parkinson disease?",
-    "How does portal hypertension develop?",
-]
-
-col_btn, col_ex1, col_ex2, col_ex3, _ = st.columns([1.6, 2.0, 2.4, 2.6, 3])
-
-with col_btn:
-    generate_btn = st.button(
-        "⚕ Generate",
-        type="primary",
-        use_container_width=True,
-        disabled=st.session_state.generating,
-    )
-
-with col_ex1:
-    st.button("↗ Asthma", key="ex1", use_container_width=True, on_click=set_example, args=(EXAMPLES[0],))
-with col_ex2:
-    st.button("↗ Parkinson", key="ex2", use_container_width=True, on_click=set_example, args=(EXAMPLES[1],))
-with col_ex3:
-    st.button("↗ Portal HTN", key="ex3", use_container_width=True, on_click=set_example, args=(EXAMPLES[2],))
-
-st.markdown("<div style='height:0.8rem'></div>", unsafe_allow_html=True)
-
-
-# ══════════════════════════════════════════════════════════════════
-# GENERATION + DISPLAY
-# ══════════════════════════════════════════════════════════════════
-if generate_btn and query.strip():
-    answer = ""
-    retrieved_chunks: list[dict] = []
-    elapsed = 0.0
-    generation_succeeded = False
-
-    st.session_state.generating = True
-    try:
-        validated_query = validate_query(query)
-        _silence_transformers_alias_watcher()
-        with st.spinner("Retrieving context and generating answer…"):
-            t0 = time.time()
-            answer, retrieved_chunks = generate_answer(validated_query, verbose=False)
-            elapsed = time.time() - t0
-        _silence_transformers_alias_watcher()
-        generation_succeeded = True
-    except InputValidationError as exc:
-        st.warning(str(exc))
-    except LLMAuthenticationError:
-        logger.error("Groq API authentication failure in UI request.")
-        st.error(
-            "LLM authentication failed (HTTP 401/403). Please update `GROQ_API_KEY` "
-            "in your local `.env` with a valid rotated key and try again."
-        )
-    except ArtifactValidationError as exc:
-        logger.error("Artifact validation failure: %s", redact_secrets(str(exc)))
-        st.error(
-            "Retrieval corpus or index artifacts failed integrity validation. "
-            "Re-extract `medirag_indexes.zip` and run `python main.py verify-artifacts`."
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.error(
-            "Unexpected error during answer generation (%s): %s",
-            type(exc).__name__,
-            redact_secrets(str(exc)),
-        )
-        st.error("Unable to generate an answer right now. Check server logs for details.")
-    finally:
+def main() -> None:
+    """Render the MediRAG Streamlit clinical QA interface."""
+    if "query_input" not in st.session_state:
+        st.session_state.query_input = ""
+    if "generating" not in st.session_state:
         st.session_state.generating = False
 
-    if generation_succeeded:
-        answer_clean = clean_display_answer(answer)
+    manifest = _get_manifest_info()
+    chunk_label = _get_indexed_chunk_label(manifest)
+    embed_model = str(manifest.get("embedding_model") or os.getenv("EMBEDDING_MODEL", "BAAI/bge-large-en-v1.5"))
+    embed_short = embed_model.split("/")[-1]
+    embed_dim = int(manifest.get("embedding_dim", 1024) or 1024)
+    llm_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
-        st.markdown('<div class="section-label">Generated Answer</div>', unsafe_allow_html=True)
+    # ── Sidebar ────────────────────────────────────────────────────────────────
+    with st.sidebar:
+        st.markdown(
+            """
+        <div style="padding:0.2rem 0 0.8rem">
+            <div style="font-size:20px;font-weight:700;color:#e6f1ff">⚕ MediRAG</div>
+            <div style="font-size:12px;color:#9eb7d2;margin-top:2px">Merck Manual Clinical QA</div>
+        </div>
+        """,
+            unsafe_allow_html=True,
+        )
 
-        col_ans, col_meta = st.columns([3, 1])
+        with st.expander("⚙️ Retrieval Tuning", expanded=False):
+            alpha = st.slider(
+                "Hybrid Fusion α (Dense vs BM25)",
+                min_value=0.0,
+                max_value=1.0,
+                value=0.7,
+                step=0.05,
+                help="0.0 = Sparse BM25 only, 1.0 = Dense BGE only, 0.7 = Tuned Hybrid RRF",
+            )
+            top_k = st.slider(
+                "Context Sources (top_k)",
+                min_value=3,
+                max_value=8,
+                value=5,
+                step=1,
+            )
 
-        with col_ans:
-            st.markdown(answer_clean, unsafe_allow_html=False)
+        st.divider()
+        st.markdown("### 💡 Clinical Quick Prompts")
+        for idx, sample in enumerate(SAMPLE_QUERIES):
+            st.button(
+                sample,
+                key=f"quick_{idx}",
+                use_container_width=True,
+                on_click=set_example,
+                args=(sample,),
+            )
 
-        with col_meta:
+        st.divider()
+        st.markdown(
+            '<div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:#9eb7d2;margin-bottom:8px">Offline Benchmark (50Q / 20Q)</div>',
+            unsafe_allow_html=True,
+        )
+        for label, value in [
+            ("Recall@10", "1.000"),
+            ("MRR", "0.883"),
+            ("NDCG@10", "0.918"),
+            ("Med Accuracy", "4.60 / 5"),
+            ("Manual Acc", "82.5%"),
+        ]:
             st.markdown(
                 f"""
-            <div class="info-card">
-                <div class="info-card-label">Response Info</div>
-                <div class="info-row">
-                    <span class="info-key">Latency</span>
-                    <span class="info-value">{elapsed:.2f}s</span>
-                </div>
-                <div class="info-row">
-                    <span class="info-key">Sources</span>
-                    <span class="info-value">{len(retrieved_chunks)}</span>
-                </div>
-                <div class="info-row">
-                    <span class="info-key">Words</span>
-                    <span class="info-value">~{len(answer_clean.split())}</span>
-                </div>
-            </div>
-            """,
+            <div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #1f3250">
+                <span style="font-size:12px;color:#9eb7d2">{escape_html(label)}</span>
+                <span style="font-size:12px;color:#e6f1ff;font-family:'JetBrains Mono',monospace">{escape_html(value)}</span>
+            </div>""",
                 unsafe_allow_html=True,
             )
 
-        st.markdown('<div class="section-label">Retrieved Sources</div>', unsafe_allow_html=True)
-
-        for i, chunk in enumerate(retrieved_chunks[:5], 1):
-            chap_num = escape_html(chunk.get("chapter_number", "?"))
-            raw_title = str(chunk.get("chapter_title", "Unknown")).replace("\n", " ").strip()
-            safe_title = escape_html(raw_title)
-            chunk_html = render_source_chunk_html(chunk.get("content", ""), max_chars=1500)
-            with st.expander(f"[{i}]  Ch. {chap_num} — {safe_title}"):
-                st.markdown(chunk_html, unsafe_allow_html=True)
-
-        st.markdown('<div class="section-label">Grounding Signals</div>', unsafe_allow_html=True)
-
-        retrieved_chapter_numbers = [c.get("chapter_number") for c in retrieved_chunks[:5]]
-        citation_matches = re.findall(r"\[(\d+)\]|【(\d+)(?:†[^】]*)?】", answer_clean)
-        cited_numbers = sorted(
-            {int(number) for match in citation_matches for number in match if number}
+        st.markdown(
+            """
+        <div style="margin-top:1.1rem;font-size:11px;color:#546e8f">
+            Built by <span style="color:#9eb7d2">Khushdeep Singh</span>
+        </div>""",
+            unsafe_allow_html=True,
         )
-        cited_actual = [
-            retrieved_chunks[i - 1].get("chapter_number")
-            for i in cited_numbers
-            if 0 < i <= len(retrieved_chunks)
+
+    # ── Hero Banner ────────────────────────────────────────────────────────────
+    st.markdown(
+        f"""
+        <div class="medirag-hero">
+            <h1>⚕ MediRAG · Clinical Evidence Assistant</h1>
+            <p>Hybrid Dense (FAISS) + BM25 RRF Retrieval · Delimited Grounded Synthesis · Structural Citation Verification</p>
+            <div class="pill-row">
+                <span class="pill pill-green">{escape_html(chunk_label)} · 351 Chapters</span>
+                <span class="pill">Embed: {escape_html(embed_short)} ({embed_dim}d)</span>
+                <span class="pill">Fusion: RRF (α={alpha:.2f})</span>
+                <span class="pill">LLM: {escape_html(llm_model)}</span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if not artifacts_present():
+        st.warning(
+            "Local chunks and FAISS index were not found (`index/faiss.index`, "
+            "`data/processed/merck_chunks_800_150.json`, `embeddings/ids.json`). "
+            "Run `notebooks/kaggle_t4x2_pipeline.ipynb` on Kaggle GPU T4 x2, download "
+            "`medirag_indexes.zip`, and extract it into the `MediRAG` root."
+        )
+
+    # ── Query Bar ──────────────────────────────────────────────────────────────
+    col_in, col_btn, col_clr = st.columns([5.2, 1.2, 0.8], vertical_alignment="bottom")
+    with col_in:
+        query = st.text_input(
+            "Medical Question",
+            placeholder="e.g., How does portal hypertension develop in liver fibrosis?",
+            label_visibility="collapsed",
+            key="query_input",
+            max_chars=MAX_QUERY_CHARS,
+        )
+    with col_btn:
+        generate_btn = st.button(
+            "⚕ Analyze →",
+            key="generate_btn",
+            type="primary",
+            use_container_width=True,
+            disabled=st.session_state.generating,
+        )
+    with col_clr:
+        st.button(
+            "Clear",
+            key="clear_btn",
+            use_container_width=True,
+            on_click=clear_workspace,
+        )
+
+    # ── Execute Query ──────────────────────────────────────────────────────────
+    if generate_btn:
+        if not query.strip():
+            st.warning("Please enter a medical question first.")
+        else:
+            st.session_state.generating = True
+            try:
+                validated_query = validate_query(query)
+                _silence_transformers_alias_watcher()
+                with st.spinner("Retrieving Merck Manual evidence and synthesizing grounded answer…"):
+                    t0 = time.time()
+                    if top_k == rag_generator.TOP_K_CONTEXT:
+                        answer, retrieved_chunks = rag_generator.generate_answer(
+                            validated_query, verbose=False, alpha=alpha
+                        )
+                    else:
+                        answer, retrieved_chunks = rag_generator.generate_answer(
+                            validated_query, verbose=False, alpha=alpha, top_k=top_k
+                        )
+                    elapsed = time.time() - t0
+                _silence_transformers_alias_watcher()
+                st.session_state["last_run"] = {
+                    "query": validated_query,
+                    "answer": answer,
+                    "chunks": retrieved_chunks,
+                    "elapsed": elapsed,
+                    "alpha": alpha,
+                }
+            except InputValidationError as exc:
+                st.warning(str(exc))
+            except LLMAuthenticationError:
+                logger.error("Groq API authentication failure in UI request.")
+                st.error(
+                    "LLM authentication failed (HTTP 401/403). Please update `GROQ_API_KEY` "
+                    "in your local `.env` with a valid rotated key and try again."
+                )
+            except ArtifactValidationError as exc:
+                logger.error("Artifact validation failure: %s", redact_secrets(str(exc)))
+                st.error(
+                    "Retrieval corpus or index artifacts failed integrity validation. "
+                    "Re-extract `medirag_indexes.zip` and run `python main.py verify-artifacts`."
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.error(
+                    "Unexpected error during answer generation (%s): %s",
+                    type(exc).__name__,
+                    redact_secrets(str(exc)),
+                )
+                st.error("Unable to generate an answer right now. Check server logs for details.")
+            finally:
+                st.session_state.generating = False
+
+    # ── Render Last Run ────────────────────────────────────────────────────────
+    last_run = st.session_state.get("last_run")
+    if not last_run:
+        st.markdown(
+            """
+        <div style="text-align:center;padding:3.2rem 2rem;border:1px dashed #1f3250;border-radius:14px;margin-top:0.8rem">
+            <div style="font-size:34px;opacity:0.35;margin-bottom:0.6rem">⚕</div>
+            <div style="font-size:14px;color:#9eb7d2;margin-bottom:0.35rem">
+                Ask any clinical question or pick a Quick Prompt from the sidebar
+            </div>
+            <div style="font-size:12px;font-family:'JetBrains Mono',monospace;color:#546e8f">
+                Hybrid BGE-large + BM25 RRF &rarr; Top-5 Merck Manual Passages &rarr; Grounded Synthesis
+            </div>
+        </div>
+        """,
+            unsafe_allow_html=True,
+        )
+        return
+
+    answer = str(last_run["answer"])
+    retrieved_chunks = last_run["chunks"]
+    elapsed = float(last_run["elapsed"])
+    run_alpha = float(last_run["alpha"])
+
+    answer_clean = clean_display_answer(answer)
+    is_not_covered = "not covered in provided context" in answer_clean.lower()
+
+    retrieved_chapter_numbers = [c.get("chapter_number") for c in retrieved_chunks]
+    citation_matches = re.findall(r"\[(\d+)\]|【(\d+)(?:†[^】]*)?】", answer_clean)
+    cited_numbers = sorted(
+        {int(number) for match in citation_matches for number in match if number}
+    )
+    cited_actual = [
+        retrieved_chunks[i - 1].get("chapter_number")
+        for i in cited_numbers
+        if 0 < i <= len(retrieved_chunks)
+    ]
+
+    primary_chapter = retrieved_chapter_numbers[0] if retrieved_chapter_numbers else "—"
+    primary_title = str(retrieved_chunks[0].get("chapter_title", "")) if retrieved_chunks else ""
+    unique_chapters = len(set(retrieved_chapter_numbers))
+    citation_consistent = bool(cited_actual) and set(cited_actual).issubset(
+        set(retrieved_chapter_numbers)
+    )
+    has_citations = len(cited_numbers) > 0
+    multi_chapter = unique_chapters > 1
+
+    # ── KPI Strip ──────────────────────────────────────────────────────────────
+    status_val = "Not Covered" if is_not_covered else ("Grounded" if has_citations else "Uncited")
+    consistency_val = (
+        "Verified" if citation_consistent else ("Mismatch" if has_citations else "None")
+    )
+    m1, m2, m3, m4, m5 = st.columns(5)
+    m1.metric("Grounding Status", status_val)
+    m2.metric("Primary Source", f"Ch. {primary_chapter}")
+    m3.metric("Sources Cited", f"{len(cited_numbers)} / {len(retrieved_chunks)}")
+    m4.metric("Consistency", consistency_val)
+    m5.metric("Latency", f"{elapsed:.2f}s")
+
+    # ── Split Tabs ─────────────────────────────────────────────────────────────
+    tab_ans, tab_src, tab_ground = st.tabs(
+        [
+            "📋 Clinical Answer",
+            f"📚 Verified Sources ({len(retrieved_chunks)})",
+            "🛡️ Grounding & Retrieval Details",
         ]
+    )
 
-        primary_chapter = retrieved_chapter_numbers[0] if retrieved_chapter_numbers else "—"
-        primary_title = retrieved_chunks[0].get("chapter_title", "") if retrieved_chunks else ""
-        unique_chapters = len(set(retrieved_chapter_numbers))
+    with tab_ans:
+        st.markdown('<div class="answer-card">', unsafe_allow_html=True)
+        if is_not_covered:
+            st.warning(answer_clean)
+        else:
+            st.markdown(answer_clean, unsafe_allow_html=False)
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        citation_consistent = bool(cited_actual) and set(cited_actual).issubset(
-            set(retrieved_chapter_numbers)
+        if cited_numbers:
+            st.markdown(
+                build_citation_pills_html(cited_numbers, retrieved_chunks),
+                unsafe_allow_html=True,
+            )
+        st.caption(
+            "Educational clinical reference grounded solely in retrieved Merck Manual passages — "
+            "not a substitute for professional medical diagnosis or treatment."
         )
-        has_citations = len(cited_numbers) > 0
-        multi_chapter = unique_chapters > 1
-        citations_display = str(cited_numbers) if cited_numbers else "none"
 
+    with tab_src:
+        if not retrieved_chunks:
+            st.info("No source passages were retrieved for this query.")
+        for i, chunk in enumerate(retrieved_chunks, 1):
+            st.markdown(build_source_header_html(i, chunk), unsafe_allow_html=True)
+            with st.expander("View retrieved source passage", expanded=(i == 1)):
+                st.markdown(
+                    render_source_chunk_html(chunk.get("content", ""), max_chars=2000),
+                    unsafe_allow_html=True,
+                )
+
+    with tab_ground:
+        citations_display = str(cited_numbers) if cited_numbers else "none"
         st.markdown(
             f"""
-        <div class="info-card" style="margin-bottom:0.8rem">
-            <div class="info-card-label">Primary Source</div>
+        <div class="info-card" style="margin-bottom:0.9rem">
+            <div class="info-card-label">Primary Source &amp; Retrieval Summary</div>
             <div class="info-row">
-                <span class="info-key">Chapter</span>
-                <span class="info-value">{escape_html(primary_chapter)}</span>
+                <span class="info-key">Primary Chapter</span>
+                <span class="info-value">Ch. {escape_html(primary_chapter)} &mdash; {escape_html(primary_title)}</span>
             </div>
             <div class="info-row">
-                <span class="info-key">Title</span>
-                <span class="info-value" style="color:#00d4ff !important;text-align:right;max-width:72%">{escape_html(primary_title)}</span>
-            </div>
-            <div class="info-row">
-                <span class="info-key">Unique chapters</span>
+                <span class="info-key">Unique Chapters Retrieved</span>
                 <span class="info-value">{escape_html(unique_chapters)}</span>
             </div>
             <div class="info-row">
-                <span class="info-key">Citations</span>
+                <span class="info-key">In-Text Citations</span>
                 <span class="info-value">{escape_html(citations_display)}</span>
+            </div>
+            <div class="info-row">
+                <span class="info-key">Hybrid Fusion Weight (α)</span>
+                <span class="info-value">{run_alpha:.2f}</span>
+            </div>
+            <div class="info-row">
+                <span class="info-key">Response Word Count</span>
+                <span class="info-value">~{len(answer_clean.split())} words</span>
             </div>
         </div>
         """,
@@ -554,27 +713,21 @@ if generate_btn and query.strip():
             unsafe_allow_html=True,
         )
 
-        st.markdown(
-            """
-        <div style="margin-top:0.9rem;font-size:11px;color:#4a6080;font-style:italic">
-            Grounding signals are structural checks. Full faithfulness scores are in offline LLM-as-Judge evaluation.
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
+        if retrieved_chunks:
+            st.divider()
+            rows = [
+                {
+                    "Rank": i,
+                    "Chunk ID": str(c.get("chunk_id", "")),
+                    "Chapter": c.get("chapter_number"),
+                    "Title": str(c.get("chapter_title", "")),
+                    "RRF Score": round(float(c.get("score", 0.0)), 4),
+                    "Cited": "Yes" if i in cited_numbers else "No",
+                }
+                for i, c in enumerate(retrieved_chunks, 1)
+            ]
+            st.dataframe(rows, use_container_width=True, hide_index=True)
 
-elif generate_btn and not query.strip():
-    st.warning("Please enter a question first.")
 
-else:
-    st.markdown(
-        """
-    <div style="text-align:center;padding:4rem 2rem">
-        <div style="font-size:36px;opacity:0.2;margin-bottom:0.8rem">⚕</div>
-        <div style="font-size:13px;font-family:'JetBrains Mono',monospace;color:#2a4060">
-            Enter a question and click Generate
-        </div>
-    </div>
-    """,
-        unsafe_allow_html=True,
-    )
+if __name__ == "__main__":
+    main()

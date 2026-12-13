@@ -1,37 +1,38 @@
 # Core
-numpy==2.2.6
-pandas==2.3.3
+numpy>=2.2.0
+pandas>=2.3.0
 
 # ML / Embeddings
-torch==2.14.1
-transformers==5.20.2
-sentence-transformers==6.3.0
-huggingface-hub==2.7.0
-scikit-learn==1.7.2
+torch>=2.12.0
+transformers>=5.8.0
+sentence-transformers>=5.4.0
+huggingface-hub>=1.33.0
+scikit-learn>=1.7.0
 
 # Retrieval
-faiss-cpu==1.13.2
-rank-bm25==0.2.2
+faiss-cpu>=1.13.2
+rank-bm25>=0.2.2
 
 # LLM API
-groq==1.7.0
-python-dotenv==1.2.1
-requests==2.34.2
+groq>=0.37.0
+python-dotenv>=1.2.1
+requests>=2.33.0
 
 # Text & PDF Processing
-beautifulsoup4==4.15.0
-nltk==3.10.4
-pypdf==7.3.1
-regex==2026.2.19
-tiktoken==0.12.0
+beautifulsoup4>=4.14.3
+nltk>=3.10.4
+pypdf>=7.2.0
+regex>=2026.2.19
+tiktoken>=0.12.0
 
 # Evaluation / Plots
-matplotlib==3.10.8
-seaborn==0.13.2
+matplotlib>=3.10.8
+seaborn>=0.13.2
 
 # App
-streamlit==1.65.0
+streamlit>=1.65.0
 
-# Utilities
-tqdm==4.67.3
-PyYAML==6.0.4
+# Utilities & Testing
+tqdm>=4.67.3
+PyYAML>=6.0.3
+pytest>=8.0.0

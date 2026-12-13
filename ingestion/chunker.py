@@ -73,33 +73,39 @@ def build_chunks(
     all_chunks: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
-    for chapter in tqdm(chapters, desc="Chunking chapters"):
-        chapter_num = chapter["chapter_number"]
-        chapter_title = chapter["chapter_title"]
-        content = chapter["content"]
+    # Encode full chapters before slicing into 800-token chunks; silence >512 length warning.
+    prev_max_len = getattr(tokenizer, "model_max_length", 512)
+    tokenizer.model_max_length = 10_000_000
+    try:
+        for chapter in tqdm(chapters, desc="Chunking chapters"):
+            chapter_num = chapter["chapter_number"]
+            chapter_title = chapter["chapter_title"]
+            content = chapter["content"]
 
-        tokens = tokenizer.encode(content, add_special_tokens=False)
-        token_chunks = chunk_tokens(tokens, chunk_size, overlap)
+            tokens = tokenizer.encode(content, add_special_tokens=False)
+            token_chunks = chunk_tokens(tokens, chunk_size, overlap)
 
-        for idx, token_chunk in enumerate(token_chunks):
-            chunk_id = f"{chapter_num}_{idx}"
-            if chunk_id in seen_ids:
-                raise ArtifactValidationError(
-                    f"Duplicate chunk_id '{chunk_id}' detected; check section_parser output."
+            for idx, token_chunk in enumerate(token_chunks):
+                chunk_id = f"{chapter_num}_{idx}"
+                if chunk_id in seen_ids:
+                    raise ArtifactValidationError(
+                        f"Duplicate chunk_id '{chunk_id}' detected; check section_parser output."
+                    )
+                seen_ids.add(chunk_id)
+                text_chunk = tokenizer.decode(token_chunk)
+                token_len = len(token_chunk)
+                all_chunks.append(
+                    {
+                        "chunk_id": chunk_id,
+                        "chapter_number": chapter_num,
+                        "chapter_title": chapter_title,
+                        "content": text_chunk,
+                        "token_length": token_len,
+                        "char_length": len(text_chunk),
+                    }
                 )
-            seen_ids.add(chunk_id)
-            text_chunk = tokenizer.decode(token_chunk)
-            token_len = len(token_chunk)
-            all_chunks.append(
-                {
-                    "chunk_id": chunk_id,
-                    "chapter_number": chapter_num,
-                    "chapter_title": chapter_title,
-                    "content": text_chunk,
-                    "token_length": token_len,
-                    "char_length": len(text_chunk),
-                }
-            )
+    finally:
+        tokenizer.model_max_length = prev_max_len
     return all_chunks
 
 
