@@ -1,70 +1,70 @@
-# ==============================
 # Python
-# ==============================
 __pycache__/
 *.py[cod]
-*.pyo
-*.pyd
+*$py.class
 *.so
-
-# ==============================
-# Virtual Environments
-# ==============================
+.Python
 venv/
 .venv/
 env/
+
+# Environment variables & secrets
 .env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*credentials*.json
+*secret*.json
 
-# ==============================
-# Jupyter
-# ==============================
-.ipynb_checkpoints/
-
-# ==============================
-# OS Files
-# ==============================
-.DS_Store
-Thumbs.db
-
-# ==============================
-# IDE
-# ==============================
-.vscode/
-.idea/
-
-# ==============================
-# Logs
-# ==============================
+# Logs, local DBs & caches
 *.log
+logs/
+*.db
+*.sqlite
+*.sqlite3
+*.duckdb
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 
-# ==============================
-# Model / Index Artifacts
-# (regeneratable files only)
-# ==============================
-
-# FAISS index
-index/*.index
-
-# Embedding arrays
-embeddings/*.npy
-
-# Torch / model weights
+# Data, Corpus, Embeddings & Vector Index Artifacts (keep PDF, chunks & DBs out of Git)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/cache/
+data/*.pdf
+embeddings/*
+!embeddings/.gitkeep
+index/*
+!index/.gitkeep
+*.index
+*.npy
 *.pt
 *.bin
-
-# ==============================
-# Large Raw Data
-# ==============================
-data/*.pdf
-
-# ==============================
-# HuggingFace Cache
-# ==============================
-.cache/
-.huggingface/
-
-# ==============================
-# Archives
-# ==============================
+*.safetensors
+*.pdf
 *.zip
 *.tar.gz
+
+# Temporary eval outputs containing retrieved chunks
+evals/*outputs*.json
+evals/*results*.json
+
+# HuggingFace & Jupyter
+.cache/
+.huggingface/
+.ipynb_checkpoints/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
