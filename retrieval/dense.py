@@ -70,7 +70,15 @@ def validate_dense_artifacts(
     for idx, chunk in enumerate(chunks):
         if not isinstance(chunk, dict) or not required_keys.issubset(chunk.keys()):
             raise ArtifactValidationError(f"Chunk at index {idx} is missing required fields.")
-        chunk_lookup[str(chunk["chunk_id"])] = chunk
+        cid = str(chunk["chunk_id"])
+        if cid in chunk_lookup:
+            raise ArtifactValidationError(
+                f"Duplicate chunk_id '{cid}' detected in chunks JSON. Rebuild index via Kaggle."
+            )
+        chunk_lookup[cid] = chunk
+
+    if len(id_map) != len({str(cid) for cid in id_map}):
+        raise ArtifactValidationError("Duplicate IDs detected in id_map JSON.")
 
     missing_ids = [cid for cid in id_map if str(cid) not in chunk_lookup]
     if missing_ids:

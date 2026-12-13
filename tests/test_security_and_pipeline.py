@@ -14,8 +14,13 @@ import pytest
 
 from evals import llm_judge
 from ingestion.chunker import chunk_tokens
-from ingestion.clean_text import extract_main_content
+from ingestion.clean_text import (
+    extract_main_content,
+    remove_headers_footers,
+    remove_structural_noise,
+)
 from ingestion.indexer import compute_chunk_ids_hash
+from ingestion.section_parser import parse_chapters
 from rag import generator as gen_mod
 from rag.llm import GroqLLMClient
 from rag.security import (
@@ -349,6 +354,17 @@ def test_dense_artifact_and_manifest_validation_plus_negative_index_guard(
     with pytest.raises(ArtifactValidationError):
         dense_mod.validate_dense_artifacts(fake_index, chunks, ["999_0"])
 
+    # Duplicate chunk_id in chunks JSON must fail loudly instead of silently overwriting
+    dup_chunks = [chunks[0], {**chunks[0], "content": "Overwritten page"}]
+    with pytest.raises(ArtifactValidationError):
+        dense_mod.validate_dense_artifacts(fake_index, dup_chunks, ["1_0"])
+
+    # Duplicate ID in id_map must fail
+    with pytest.raises(ArtifactValidationError):
+        dense_mod.validate_dense_artifacts(
+            SimpleNamespace(ntotal=2, d=1024), chunks, ["1_0", "1_0"]
+        )
+
     # Guard against FAISS returning -1 (must not index id_map[-1])
     mock_index = MagicMock()
     mock_index.ntotal = 1
@@ -395,6 +411,38 @@ def test_ingestion_bounds_and_kaggle_notebook_structure() -> None:
         chunk_tokens([1, 2, 3], chunk_size=100, overlap=100)
     with pytest.raises(ArtifactValidationError):
         extract_main_content(PROJECT_ROOT / ".." / "outside.pdf")
+
+    # Verify split pypdf footer ("Merck Manual..." followed by "Chapter N. Title" and page num)
+    raw_page = (
+        "Introduction\nThe liver performs complex metabolic functions.\n"
+        "The Merck Manual of Diagnosis & Therapy, 19th Edition\n"
+        "Chapter 23. Approach to the Patient With Liver Disease\n"
+        "275"
+    )
+    cleaned_page = remove_structural_noise(remove_headers_footers(raw_page))
+    assert "Merck Manual" not in cleaned_page
+    assert "Chapter 23." not in cleaned_page
+    assert "275" not in cleaned_page
+
+    # Even if a repeated Chapter 23 footer survives into text, parse_chapters must NOT split it
+    corpus = (
+        "Chapter 23. Approach to the Patient With Liver Disease\n"
+        "Introduction to liver disease and general evaluation across multiple paragraphs.\n"
+        "Chapter 23. Approach to the Patient With Liver Disease\n"
+        "Portal Hypertension develops due to increased resistance to portal blood flow.\n"
+        "Chapter 24. Testing for Hepatic Disorders\n"
+        "Bilirubin and aminotransferase measurements evaluate hepatocellular injury.\n"
+    )
+    records = parse_chapters(corpus)
+    assert [r["chapter_number"] for r in records] == [23, 24]
+    assert "Portal Hypertension develops" in records[0]["content"]
+
+    # Verify format_context preserves 800-token chunks beyond legacy 1200-char limit
+    long_content = "A" * 2400 + " PORTAL_HYPERTENSION_MARKER"
+    ctx = gen_mod.format_context(
+        [{"chunk_id": "23_5", "chapter_number": 23, "chapter_title": "Liver", "content": long_content}]
+    )
+    assert "PORTAL_HYPERTENSION_MARKER" in ctx
 
     nb_path = PROJECT_ROOT / "notebooks" / "kaggle_t4x2_pipeline.ipynb"
     nb = json.loads(nb_path.read_text(encoding="utf-8"))

@@ -68,9 +68,10 @@ def build_chunks(
     overlap: int = OVERLAP,
     model_name: str = MODEL_NAME,
 ) -> list[dict[str, Any]]:
-    """Chunk chapter records into token-bounded passage dictionaries."""
+    """Chunk chapter records into token-bounded passage dictionaries with unique chunk_ids."""
     tokenizer = get_tokenizer(model_name)
     all_chunks: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
 
     for chapter in tqdm(chapters, desc="Chunking chapters"):
         chapter_num = chapter["chapter_number"]
@@ -81,11 +82,17 @@ def build_chunks(
         token_chunks = chunk_tokens(tokens, chunk_size, overlap)
 
         for idx, token_chunk in enumerate(token_chunks):
+            chunk_id = f"{chapter_num}_{idx}"
+            if chunk_id in seen_ids:
+                raise ArtifactValidationError(
+                    f"Duplicate chunk_id '{chunk_id}' detected; check section_parser output."
+                )
+            seen_ids.add(chunk_id)
             text_chunk = tokenizer.decode(token_chunk)
             token_len = len(token_chunk)
             all_chunks.append(
                 {
-                    "chunk_id": f"{chapter_num}_{idx}",
+                    "chunk_id": chunk_id,
                     "chapter_number": chapter_num,
                     "chapter_title": chapter_title,
                     "content": text_chunk,

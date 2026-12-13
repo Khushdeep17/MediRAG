@@ -19,7 +19,9 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 TOP_K_CONTEXT = 5
-MAX_TOKENS = 700
+MAX_TOKENS = 1200
+MAX_CHUNK_CHARS = 3200
+MAX_TOTAL_CONTEXT_CHARS = 16000
 
 _DEFAULT_LLM: GroqLLMClient | None = None
 
@@ -37,9 +39,14 @@ def get_llm_client() -> GroqLLMClient:
 # =====================================================
 
 
-def format_context(chunks: list[dict[str, Any]]) -> str:
-    """Format retrieved chunks with explicit untrusted-source delimiters."""
-    formatted = []
+def format_context(
+    chunks: list[dict[str, Any]],
+    max_chunk_chars: int = MAX_CHUNK_CHARS,
+    max_total_chars: int = MAX_TOTAL_CONTEXT_CHARS,
+) -> str:
+    """Format retrieved chunks with explicit untrusted-source delimiters within safe budget."""
+    formatted: list[str] = []
+    total_chars = 0
     for i, chunk in enumerate(chunks[:TOP_K_CONTEXT], 1):
         chapter_number = chunk.get("chapter_number", "?")
         chapter_title = neutralize_prompt_delimiters(
@@ -48,13 +55,17 @@ def format_context(chunks: list[dict[str, Any]]) -> str:
         chunk_id = neutralize_prompt_delimiters(
             str(chunk.get("chunk_id", f"{chapter_number}-{i:02d}"))
         ).replace('"', "'")
-        content = neutralize_prompt_delimiters(str(chunk.get("content", ""))[:1200])
-        formatted.append(
+        content = neutralize_prompt_delimiters(str(chunk.get("content", ""))[:max_chunk_chars])
+        block = (
             f'<source index="{i}" chapter="{chapter_number}" '
             f'chunk_id="{chunk_id}" title="{chapter_title}">\n'
             f"{content}\n"
             f"</source>"
         )
+        if formatted and total_chars + len(block) > max_total_chars:
+            break
+        formatted.append(block)
+        total_chars += len(block)
     return "\n\n---\n\n".join(formatted)
 
 

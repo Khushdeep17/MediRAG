@@ -24,7 +24,7 @@ def hybrid_search(
     validated_alpha = validate_alpha(alpha)
     validated_k = validate_top_k(top_k)
 
-    candidate_k = min(validated_k * 2, MAX_TOP_K)
+    candidate_k = min(max(validated_k * 2, 20), MAX_TOP_K)
 
     dense_results = dense_search(validated_query, top_k=candidate_k, return_results=True)
     sparse_results = sparse_search(validated_query, top_k=candidate_k, return_results=True)

@@ -45,9 +45,10 @@ def normalize_whitespace(text: str) -> str:
 
 
 def remove_headers_footers(text: str) -> str:
-    """Remove recurring header/footer artifacts."""
+    """Remove recurring header/footer artifacts across pypdf line-wrapping variants."""
     lines = text.split("\n")
-    cleaned = []
+    cleaned: list[str] = []
+    skip_next_chapter_footer = False
 
     for line in lines:
         line_strip = line.strip()
@@ -57,7 +58,15 @@ def remove_headers_footers(text: str) -> str:
             continue
 
         if "Merck Manual" in line_strip or "Copyright" in line_strip:
+            # Older/alternate pypdf layouts split the footer onto two lines:
+            # "The Merck Manual of Diagnosis & Therapy..." followed by "Chapter N. Title".
+            skip_next_chapter_footer = "Chapter " not in line_strip
             continue
+
+        if skip_next_chapter_footer:
+            skip_next_chapter_footer = False
+            if re.match(r"^Chapter\s+\d+\.\s+", line_strip):
+                continue
 
         cleaned.append(line)
 
@@ -65,10 +74,10 @@ def remove_headers_footers(text: str) -> str:
 
 
 def remove_structural_noise(text: str) -> str:
-    """Remove structural references without harming biomedical content."""
+    """Remove structural references and standalone page numbers safely."""
     text = re.sub(r"\[(Table|Fig|Figure|See).*?\]", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\(see p\..*?\)", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\n\d{1,4}\n", "\n", text)
+    text = re.sub(r"(?m)^\s*\d{1,4}\s*$", "", text)
     return text
 
 

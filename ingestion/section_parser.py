@@ -13,47 +13,28 @@ INPUT_PATH = PROJECT_ROOT / "data" / "processed" / "merck_cleaned.txt"
 OUTPUT_PATH = PROJECT_ROOT / "data" / "processed" / "merck_structured.json"
 
 CHAPTER_REGEX = re.compile(r"^Chapter\s+(\d+)\.\s+(.+)")
+MIN_CHAPTER_CHARS = 50
 
 
 def parse_chapters(text: str) -> list[dict[str, Any]]:
-    """Parse cleaned Merck corpus into deterministic chapter-level records."""
+    """Parse cleaned Merck corpus into unique chapter-level records.
+
+    Repeated per-page running headers/footers matching ``Chapter N. Title`` for an
+    already-started chapter are skipped rather than splitting the chapter into
+    per-page fragments that cause chunk_id collisions.
+    """
     records: list[dict[str, Any]] = []
+    seen_chapters: set[int] = set()
 
     current_chapter_number: int | None = None
     current_chapter_title: str | None = None
     current_content: list[str] = []
 
-    for line in text.splitlines():
-        line_stripped = line.strip()
-        chapter_match = CHAPTER_REGEX.match(line_stripped)
-
-        if chapter_match:
-            if current_chapter_number is not None:
-                chapter_text = " ".join(current_content).strip()
-                if chapter_text:
-                    records.append(
-                        {
-                            "chapter_number": current_chapter_number,
-                            "chapter_title": current_chapter_title,
-                            "content": chapter_text,
-                            "char_length": len(chapter_text),
-                        }
-                    )
-
-            current_chapter_number = int(chapter_match.group(1))
-            current_chapter_title = chapter_match.group(2).strip()
-            current_content = []
-            continue
-
+    def _flush_current() -> None:
         if current_chapter_number is None:
-            continue
-
-        if line_stripped:
-            current_content.append(line_stripped)
-
-    if current_chapter_number is not None:
+            return
         chapter_text = " ".join(current_content).strip()
-        if chapter_text:
+        if len(chapter_text) >= MIN_CHAPTER_CHARS:
             records.append(
                 {
                     "chapter_number": current_chapter_number,
@@ -63,6 +44,30 @@ def parse_chapters(text: str) -> list[dict[str, Any]]:
                 }
             )
 
+    for line in text.splitlines():
+        line_stripped = line.strip()
+        chapter_match = CHAPTER_REGEX.match(line_stripped)
+
+        if chapter_match:
+            matched_num = int(chapter_match.group(1))
+            # Skip repeated page headers/footers for the active or already-seen chapter.
+            if matched_num == current_chapter_number or matched_num in seen_chapters:
+                continue
+
+            _flush_current()
+            current_chapter_number = matched_num
+            current_chapter_title = chapter_match.group(2).strip()
+            current_content = []
+            seen_chapters.add(matched_num)
+            continue
+
+        if current_chapter_number is None:
+            continue
+
+        if line_stripped:
+            current_content.append(line_stripped)
+
+    _flush_current()
     return records
 
 
@@ -90,7 +95,7 @@ def run_section_parser(
 
     print("🔍 Parsing chapters...")
     records = parse_chapters(text)
-    print(f"✅ Total chapters parsed: {len(records)}")
+    print(f"✅ Total unique chapters parsed: {len(records)}")
 
     with open(safe_output, "w", encoding="utf-8") as f:
         json.dump(records, f, indent=2, ensure_ascii=False)

@@ -116,6 +116,12 @@ def build_dense_index(
     if not isinstance(chunks, list) or not chunks:
         raise ArtifactValidationError("Chunks input must be a non-empty JSON list.")
 
+    raw_ids = [str(c["chunk_id"]) for c in chunks]
+    if len(raw_ids) != len(set(raw_ids)):
+        raise ArtifactValidationError(
+            "Duplicate chunk_id values detected in chunks file. Re-run ingestion cleanly."
+        )
+
     chunks = sorted(chunks, key=lambda x: str(x["chunk_id"]))
     print(f"📄 Total chunks loaded: {len(chunks)}")
 

@@ -64,17 +64,21 @@ class GroqLLMClient:
     ) -> Any:
         """Execute chat completion; fail fast on 401/403 and retry only transient 429s."""
         client = self.get_client()
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "frequency_penalty": frequency_penalty,
+            "presence_penalty": presence_penalty,
+            "timeout": self.timeout,
+        }
+        if self.model.startswith("openai/gpt-oss"):
+            kwargs["reasoning_effort"] = "low"
+
         for attempt in range(self.max_retries + 1):
             try:
-                return client.chat.completions.create(
-                    model=self.model,
-                    messages=messages,  # type: ignore[arg-type]
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    frequency_penalty=frequency_penalty,
-                    presence_penalty=presence_penalty,
-                    timeout=self.timeout,
-                )
+                return client.chat.completions.create(**kwargs)
             except LLMAuthenticationError:
                 raise
             except APIError as exc:

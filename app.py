@@ -489,7 +489,7 @@ if generate_btn and query.strip():
             chap_num = escape_html(chunk.get("chapter_number", "?"))
             raw_title = str(chunk.get("chapter_title", "Unknown")).replace("\n", " ").strip()
             safe_title = escape_html(raw_title)
-            chunk_html = render_source_chunk_html(chunk.get("content", ""), max_chars=800)
+            chunk_html = render_source_chunk_html(chunk.get("content", ""), max_chars=1500)
             with st.expander(f"[{i}]  Ch. {chap_num} — {safe_title}"):
                 st.markdown(chunk_html, unsafe_allow_html=True)
 
