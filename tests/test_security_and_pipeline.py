@@ -10,9 +10,13 @@ from unittest.mock import MagicMock
 
 import groq
 import httpx
+import numpy as np
 import pytest
+import torch
 
 from evals import llm_judge
+from ingestion import chunker as chunker_mod
+from ingestion import indexer as indexer_mod
 from ingestion.chunker import chunk_tokens
 from ingestion.clean_text import (
     extract_main_content,
@@ -21,6 +25,7 @@ from ingestion.clean_text import (
 )
 from ingestion.indexer import compute_chunk_ids_hash
 from ingestion.section_parser import parse_chapters
+from rag import config as cfg_mod
 from rag import generator as gen_mod
 from rag.llm import GroqLLMClient
 from rag.security import (
@@ -437,8 +442,8 @@ def test_ingestion_bounds_and_kaggle_notebook_structure() -> None:
     assert [r["chapter_number"] for r in records] == [23, 24]
     assert "Portal Hypertension develops" in records[0]["content"]
 
-    # Verify format_context preserves 800-token chunks beyond legacy 1200-char limit
-    long_content = "A" * 2400 + " PORTAL_HYPERTENSION_MARKER"
+    # Verify format_context preserves full 450-token chunks without legacy clipping
+    long_content = "A" * 2800 + " PORTAL_HYPERTENSION_MARKER"
     ctx = gen_mod.format_context(
         [{"chunk_id": "23_5", "chapter_number": 23, "chapter_title": "Liver", "content": long_content}]
     )
@@ -448,8 +453,288 @@ def test_ingestion_bounds_and_kaggle_notebook_structure() -> None:
     nb = json.loads(nb_path.read_text(encoding="utf-8"))
     all_src = "\n".join("".join(c.get("source", [])) for c in nb.get("cells", []))
     assert "medirag_indexes.zip" in all_src
-    assert "index_manifest.json" in all_src
+    assert "CHUNKS_PATH" in all_src
+    assert "rag.config" in all_src
+    assert "POOLING" in all_src
+    assert "800_150" not in all_src
     assert "/kaggle/input" in all_src
+
+
+# ==============================================================================
+# 4B. BGE-LARGE CLS POOLING, PREFIXES, CHUNK BOUNDS & CONFIG HYGIENE
+# ==============================================================================
+
+
+def test_bge_cls_pooling_and_prefixes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # 1. cls_pooling must return exact [CLS] vector (token 0), NOT mean of tokens
+    hidden = torch.tensor(
+        [
+            [
+                [1.0, 2.0, 3.0, 4.0],
+                [10.0, 20.0, 30.0, 40.0],
+                [100.0, 200.0, 300.0, 400.0],
+            ]
+        ],
+        dtype=torch.float32,
+    )
+    out = SimpleNamespace(last_hidden_state=hidden)
+    cls_vec = dense_mod.cls_pooling(out)
+    assert torch.allclose(cls_vec, torch.tensor([[1.0, 2.0, 3.0, 4.0]]))
+
+    # 2. encode_query must use official BGE query instruction (not E5 "query: ") and cls_pooling
+    captured_query_inputs: list[str] = []
+
+    def fake_tok(text: str, **kwargs: object) -> dict[str, torch.Tensor]:
+        captured_query_inputs.append(text)
+        return {
+            "input_ids": torch.tensor([[101, 2000, 102]]),
+            "attention_mask": torch.tensor([[1, 1, 1]]),
+        }
+
+    fake_model = MagicMock(return_value=out)
+    monkeypatch.setattr(
+        dense_mod,
+        "_load_dense_state",
+        lambda: {"tokenizer": fake_tok, "model": fake_model, "device": "cpu"},
+    )
+    q_vec = dense_mod.encode_query("How is asthma treated?")
+    assert captured_query_inputs == [
+        cfg_mod.BGE_QUERY_INSTRUCTION + "How is asthma treated?"
+    ]
+    assert not captured_query_inputs[0].startswith("query: ")
+    assert np.isclose(np.linalg.norm(q_vec[0]), 1.0, atol=1e-5)
+
+    # 3. build_dense_index must NOT add "passage: ", must use cls_pooling, and write manifest fields
+    repo = tmp_path / "repo"
+    (repo / "data" / "processed").mkdir(parents=True)
+    (repo / "embeddings").mkdir(parents=True)
+    (repo / "index").mkdir(parents=True)
+    chunks_file = repo / "data" / "processed" / cfg_mod.CHUNKS_FILENAME
+    chunks_file.write_text(
+        json.dumps(
+            [
+                {
+                    "chunk_id": "1_0",
+                    "chapter_number": 1,
+                    "chapter_title": "Intro",
+                    "content": "Asthma causes reversible airway obstruction.",
+                },
+                {
+                    "chunk_id": "2_0",
+                    "chapter_number": 2,
+                    "chapter_title": "Heart",
+                    "content": "Heart failure reduces cardiac output.",
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    captured_passages: list[str] = []
+
+    def fake_batch_tok(
+        texts: list[str],
+        padding: bool = False,
+        truncation: bool = False,
+        max_length: int = 512,
+        add_special_tokens: bool = True,
+        return_tensors: str | None = None,
+    ) -> dict[str, object]:
+        if not return_tensors:
+            return {"input_ids": [[101, 2000, 102] for _ in texts]}
+        captured_passages.extend(texts)
+        return {
+            "input_ids": torch.tensor([[101, 2000, 102] for _ in texts]),
+            "attention_mask": torch.tensor([[1, 1, 1] for _ in texts]),
+        }
+
+    batch_out = SimpleNamespace(
+        last_hidden_state=torch.tensor(
+            [
+                [[3.0, 4.0, 0.0, 0.0], [99.0, 99.0, 99.0, 99.0]],
+                [[0.0, 0.0, 5.0, 12.0], [99.0, 99.0, 99.0, 99.0]],
+            ],
+            dtype=torch.float32,
+        )
+    )
+    fake_embed_model = MagicMock(return_value=batch_out)
+    monkeypatch.setattr(indexer_mod, "PROJECT_ROOT", repo)
+    monkeypatch.setattr(
+        indexer_mod,
+        "load_model",
+        lambda model_name=cfg_mod.EMBEDDING_MODEL, device=None: (
+            fake_batch_tok,
+            fake_embed_model,
+            "cpu",
+        ),
+    )
+
+    manifest = indexer_mod.build_dense_index(
+        chunks_path=chunks_file,
+        embeddings_path=repo / "embeddings" / "embeddings.npy",
+        ids_path=repo / "embeddings" / "ids.json",
+        faiss_index_path=repo / "index" / "faiss.index",
+        manifest_path=repo / "data" / "processed" / "index_manifest.json",
+        device="cpu",
+        batch_size=8,
+    )
+    assert captured_passages == [
+        "Asthma causes reversible airway obstruction.",
+        "Heart failure reduces cardiac output.",
+    ]
+    assert manifest["pooling"] == "cls"
+    assert manifest["chunk_size"] == cfg_mod.CHUNK_SIZE
+    assert manifest["overlap"] == cfg_mod.OVERLAP
+    assert manifest["passage_prefix"] == ""
+    assert manifest["query_instruction"] == cfg_mod.BGE_QUERY_INSTRUCTION
+    assert manifest["truncated_chunks"] == 0
+
+    emb = np.load(repo / "embeddings" / "embeddings.npy")
+    assert np.allclose(emb[0], [0.6, 0.8, 0.0, 0.0], atol=1e-5)
+
+    # 4. Manifest pooling mismatch must fail loudly
+    wrong_pooling_manifest = {
+        "chunk_count": 1,
+        "embedding_dim": 1024,
+        "chunk_ids_hash": compute_chunk_ids_hash(["1_0"]),
+        "pooling": "mean",
+    }
+    with pytest.raises(ArtifactValidationError, match="pooling"):
+        dense_mod.validate_dense_artifacts(
+            SimpleNamespace(ntotal=1, d=1024),
+            [
+                {
+                    "chunk_id": "1_0",
+                    "chapter_number": 1,
+                    "chapter_title": "Test",
+                    "content": "Text",
+                }
+            ],
+            ["1_0"],
+            manifest=wrong_pooling_manifest,
+        )
+
+
+def test_chunk_bounds_and_format_context_top_k(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert cfg_mod.CHUNK_SIZE == 450
+    assert cfg_mod.OVERLAP == 90
+    assert cfg_mod.CHUNK_SIZE <= cfg_mod.MAX_EMBED_TOKENS - 2
+    assert cfg_mod.MAX_CHUNK_CHARS == 4000
+    assert cfg_mod.MAX_TOTAL_CONTEXT_CHARS == 24000
+
+    class _FakeTokenizer:
+        model_max_length = 512
+
+        def encode(self, text: str, add_special_tokens: bool = True) -> list[int]:
+            tokens = [int(t) for t in text.split() if t.isdigit()]
+            return ([101, *tokens, 102]) if add_special_tokens else tokens
+
+        def decode(self, token_ids: list[int], skip_special_tokens: bool = True) -> str:
+            return " ".join(str(t) for t in token_ids)
+
+    monkeypatch.setattr(chunker_mod, "get_tokenizer", lambda _m: _FakeTokenizer())
+    chapters = [
+        {
+            "chapter_number": 1,
+            "chapter_title": "Asthma",
+            "content": " ".join(str(i) for i in range(1, 1050)),
+        }
+    ]
+    built = chunker_mod.build_chunks(chapters)
+    assert len(built) >= 2
+    assert all(c["token_length"] + 2 <= cfg_mod.MAX_EMBED_TOKENS for c in built)
+
+    with pytest.raises(InputValidationError, match="embedding token budget"):
+        chunker_mod.build_chunks(chapters, chunk_size=511, overlap=50)
+
+    # format_context must preserve all 8 chunks when top_k=8 (previously clipped at 5)
+    eight_chunks = [
+        {
+            "chunk_id": f"1_{i}",
+            "chapter_number": 1,
+            "chapter_title": "Asthma",
+            "content": f"chunk_{i} " + ("x" * 2600),
+        }
+        for i in range(8)
+    ]
+    ctx_8 = gen_mod.format_context(eight_chunks, max_chunks=8)
+    assert 'index="8"' in ctx_8
+    assert "chunk_7" in ctx_8
+
+    prompt_8 = gen_mod.build_prompt("Q?", ctx_8, num_sources=8)
+    assert "[8]" in prompt_8
+
+
+def test_generate_answer_with_meta_and_retry_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_completion = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="## Overview\nAsthma answer [1]."),
+                finish_reason="stop",
+            )
+        ],
+        usage=SimpleNamespace(prompt_tokens=120, completion_tokens=40, total_tokens=160),
+    )
+    fake_llm = SimpleNamespace(
+        model="openai/gpt-oss-120b",
+        chat=MagicMock(return_value=fake_completion),
+    )
+    monkeypatch.setattr(gen_mod, "get_llm_client", lambda: fake_llm)
+    monkeypatch.setattr(
+        gen_mod,
+        "hybrid_search",
+        lambda q, alpha=0.7, top_k=5, return_results=True, verbose=False: [
+            {
+                "chunk_id": "191_0",
+                "chapter_number": 191,
+                "chapter_title": "Asthma",
+                "content": "Inhaled corticosteroids are first-line.",
+                "score": 0.015,
+            }
+        ],
+    )
+    ans, chunks, meta = gen_mod.generate_answer_with_meta("How is asthma treated?")
+    assert "[1]" in ans
+    assert len(chunks) == 1
+    assert meta["total_tokens"] == 160
+    assert meta["prompt_tokens"] == 120
+    assert meta["completion_tokens"] == 40
+    assert meta["finish_reason"] == "stop"
+    assert meta["context_truncated"] is False
+    assert meta["latency_ms"] >= 0.0
+
+    # Retry-After honored on 429
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    resp = httpx.Response(429, headers={"Retry-After": "3"}, request=req)
+    rate_exc = groq.RateLimitError("429 Too Many Requests", response=resp, body={})
+    fake_sdk = MagicMock()
+    fake_sdk.chat.completions.create.side_effect = [rate_exc, fake_completion]
+    sleeps: list[float] = []
+    monkeypatch.setattr("rag.llm.time.sleep", lambda s: sleeps.append(s))
+    llm = GroqLLMClient(model="openai/gpt-oss-120b", max_retries=1)
+    monkeypatch.setattr(llm, "get_client", lambda: fake_sdk)
+    llm.chat([{"role": "user", "content": "hi"}])
+    assert sleeps == [3.0]
+
+
+def test_no_stale_e5_or_800_150_references_in_core_code() -> None:
+    targets = [
+        *list((PROJECT_ROOT / "rag").glob("*.py")),
+        *list((PROJECT_ROOT / "ingestion").glob("*.py")),
+        *list((PROJECT_ROOT / "retrieval").glob("*.py")),
+        PROJECT_ROOT / "app.py",
+        PROJECT_ROOT / "main.py",
+        PROJECT_ROOT / "notebooks" / "kaggle_t4x2_pipeline.ipynb",
+    ]
+    forbidden = ("800_150", "mean_pooling", "passage: ", '"query: "')
+    for path in targets:
+        text = path.read_text(encoding="utf-8")
+        for token in forbidden:
+            assert token not in text, f"Stale token {token!r} found in {path.name}"
 
 
 # ==============================================================================
@@ -512,3 +797,6 @@ def test_streamlit_app_sanitizes_xss_and_recovers_from_auth_error(
     assert "authentication failed" in at.error[0].value.lower()
     assert "gsk_should_never_show" not in at.error[0].value
     assert at.session_state["generating"] is False
+    # Stale Nov 29 metrics without provenance must never be displayed in sidebar
+    assert "4.60 / 5" not in rendered_md
+    assert "82.5%" not in rendered_md

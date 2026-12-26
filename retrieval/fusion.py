@@ -4,17 +4,18 @@ from __future__ import annotations
 
 from typing import Any
 
+from rag.config import DEFAULT_ALPHA, DEFAULT_RETRIEVAL_TOP_K
 from rag.security import MAX_TOP_K, validate_alpha, validate_query, validate_top_k
 from retrieval.dense import dense_search
 from retrieval.sparse import sparse_search
 
-DEFAULT_TOP_K = 10
+DEFAULT_TOP_K = DEFAULT_RETRIEVAL_TOP_K
 RRF_K = 60
 
 
 def hybrid_search(
     query: str,
-    alpha: float = 0.7,
+    alpha: float = DEFAULT_ALPHA,
     top_k: int = DEFAULT_TOP_K,
     return_results: bool = False,
     verbose: bool = False,

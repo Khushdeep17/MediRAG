@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
 from typing import Any
 
@@ -13,6 +12,17 @@ import numpy as np
 import torch
 from transformers import AutoModel, AutoTokenizer
 
+from rag.config import (
+    BGE_QUERY_INSTRUCTION,
+    CHUNKS_PATH,
+    DEFAULT_RETRIEVAL_TOP_K,
+    EMBEDDING_MODEL,
+    FAISS_INDEX_PATH,
+    IDS_PATH,
+    MANIFEST_PATH,
+    MAX_EMBED_TOKENS,
+    POOLING,
+)
 from rag.security import (
     MAX_INDEX_BYTES,
     MAX_TEXT_BYTES,
@@ -27,14 +37,9 @@ from rag.security import (
 # CONFIG
 # ===================================================
 
-MODEL_NAME = os.getenv("EMBEDDING_MODEL", "BAAI/bge-large-en-v1.5")
-
-INDEX_PATH = PROJECT_ROOT / "index" / "faiss.index"
-CHUNKS_PATH = PROJECT_ROOT / "data" / "processed" / "merck_chunks_800_150.json"
-IDS_PATH = PROJECT_ROOT / "embeddings" / "ids.json"
-MANIFEST_PATH = PROJECT_ROOT / "data" / "processed" / "index_manifest.json"
-
-DEFAULT_TOP_K = 10
+MODEL_NAME = EMBEDDING_MODEL
+INDEX_PATH = FAISS_INDEX_PATH
+DEFAULT_TOP_K = DEFAULT_RETRIEVAL_TOP_K
 
 _LOCK = threading.Lock()
 _STATE: dict[str, Any] | None = None
@@ -101,7 +106,13 @@ def validate_dense_artifacts(
         actual_hash = _hash_ids([str(cid) for cid in id_map])
         if expected_hash and expected_hash != actual_hash:
             raise ArtifactValidationError(
-                "Manifest chunk_ids_hash mismatch. Re-extract measuring zip or rebuild index."
+                "Manifest chunk_ids_hash mismatch. Re-extract index zip or rebuild index."
+            )
+        manifest_pooling = manifest.get("pooling")
+        if manifest_pooling is not None and str(manifest_pooling) != POOLING:
+            raise ArtifactValidationError(
+                f"Manifest pooling '{manifest_pooling}' does not match runtime pooling '{POOLING}'. "
+                "Rebuild index via Kaggle notebook."
             )
 
     return chunk_lookup
@@ -242,13 +253,9 @@ def _load_dense_state() -> dict[str, Any]:
 # ===================================================
 
 
-def mean_pooling(model_output: Any, attention_mask: torch.Tensor) -> torch.Tensor:
-    """Mean-pool token embeddings weighted by attention mask."""
-    token_embeddings = model_output.last_hidden_state
-    input_mask_expanded = attention_mask.unsqueeze(-1).expand(token_embeddings.size()).float()
-    return torch.sum(token_embeddings * input_mask_expanded, dim=1) / torch.clamp(
-        input_mask_expanded.sum(dim=1), min=1e-9
-    )
+def cls_pooling(model_output: Any) -> torch.Tensor:
+    """Extract the [CLS] token embedding (official pooling for BAAI/bge-*-en-v1.5)."""
+    return model_output.last_hidden_state[:, 0]
 
 
 def encode_query(query: str) -> np.ndarray:
@@ -259,20 +266,20 @@ def encode_query(query: str) -> np.ndarray:
     model = state["model"]
     device = state["device"]
 
-    prefixed = "query: " + validated_query  # Required for BGE
+    prefixed = BGE_QUERY_INSTRUCTION + validated_query
 
     inputs = tokenizer(
         prefixed,
         return_tensors="pt",
         truncation=True,
         padding=True,
-        max_length=512,
+        max_length=MAX_EMBED_TOKENS,
     )
     inputs = {k: v.to(device) for k, v in inputs.items()}
 
     with torch.no_grad():
         outputs = model(**inputs)
-        embeddings = mean_pooling(outputs, inputs["attention_mask"])
+        embeddings = cls_pooling(outputs)
 
     vec = embeddings.cpu().numpy().astype("float32")
     faiss.normalize_L2(vec)

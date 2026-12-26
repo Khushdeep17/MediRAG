@@ -8,7 +8,6 @@ import os
 import re
 import sys
 import time
-from pathlib import Path
 from typing import Any
 
 import streamlit as st
@@ -20,6 +19,16 @@ if PROJECT_ROOT not in sys.path:
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 from rag import generator as rag_generator
+from rag.config import (
+    CHUNKS_FILENAME,
+    DEFAULT_ALPHA,
+    DEFAULT_TOP_K,
+    EMBEDDING_MODEL,
+    EVAL_REPORT_PATH,
+    GROQ_MODEL,
+    MANIFEST_PATH,
+    MAX_CHUNK_CHARS,
+)
 from rag.security import (
     MAX_QUERY_CHARS,
     ArtifactValidationError,
@@ -61,7 +70,7 @@ def clean_display_answer(raw_answer: str) -> str:
     return sanitize_markdown_output(cleaned)
 
 
-def render_source_chunk_html(content: str, max_chars: int = 2000) -> str:
+def render_source_chunk_html(content: str, max_chars: int = MAX_CHUNK_CHARS) -> str:
     """Return HTML-escaped retrieved chunk markup safe for unsafe_allow_html rendering."""
     safe_text = escape_html(str(content or "")[:max_chars])
     return (
@@ -115,10 +124,9 @@ def build_chip_html(label: str, ok: bool, true_text: str, false_text: str) -> st
 
 def _get_manifest_info() -> dict[str, Any]:
     """Read local index_manifest.json metadata if present."""
-    manifest_path = Path(PROJECT_ROOT) / "data" / "processed" / "index_manifest.json"
-    if manifest_path.is_file():
+    if MANIFEST_PATH.is_file():
         try:
-            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 return data
         except (OSError, ValueError, TypeError):
@@ -134,7 +142,45 @@ def _get_indexed_chunk_label(manifest: dict[str, Any]) -> str:
         count = 0
     if count > 0:
         return f"{count:,} Passages"
-    return "4,195 Passages" if artifacts_present() else "Not Indexed"
+    return "Indexed" if artifacts_present() else "Not Indexed"
+
+
+def _load_eval_sidebar_rows() -> tuple[str, list[tuple[str, str]]]:
+    """Load verified benchmark metrics from generation_eval_report.json when provenance exists."""
+    if EVAL_REPORT_PATH.is_file():
+        try:
+            data = json.loads(EVAL_REPORT_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            data = {}
+        if isinstance(data, dict) and data.get("provenance"):
+            ret_modes = (data.get("retrieval") or {}).get("modes") or {}
+            hybrid = ret_modes.get("hybrid_rrf") or ret_modes.get("hybrid_0.7") or {}
+            judge = data.get("llm_judge") or {}
+            human = (data.get("human") or {}).get("overall") or {}
+            auto = (data.get("auto_metrics") or {}).get("overall") or {}
+            rows: list[tuple[str, str]] = []
+            if hybrid.get("recall@10") is not None:
+                rows.append(("Recall@10", f"{float(hybrid['recall@10']):.3f}"))
+            if hybrid.get("mrr") is not None:
+                rows.append(("MRR", f"{float(hybrid['mrr']):.3f}"))
+            if auto.get("refusal_accuracy") is not None:
+                rows.append(("Refusal Acc", f"{float(auto['refusal_accuracy']) * 100:.1f}%"))
+            if judge.get("avg_medical_accuracy") is not None:
+                rows.append(("Med Accuracy", f"{float(judge['avg_medical_accuracy']):.2f} / 5"))
+            if human.get("pct_score") is not None:
+                rows.append(("Manual Acc", f"{float(human['pct_score']):.1f}%"))
+            if rows:
+                n_total = (data.get("capture_summary") or {}).get("total_queries")
+                header = f"Verified Benchmark ({n_total}Q)" if n_total else "Verified Benchmark"
+                return header, rows
+    return (
+        "Benchmark Status",
+        [
+            ("Retrieval Eval", "Pending"),
+            ("Generation Eval", "Pending"),
+            ("Manual Audit", "Pending"),
+        ],
+    )
 
 
 def set_example(text: str) -> None:
@@ -396,10 +442,11 @@ def main() -> None:
 
     manifest = _get_manifest_info()
     chunk_label = _get_indexed_chunk_label(manifest)
-    embed_model = str(manifest.get("embedding_model") or os.getenv("EMBEDDING_MODEL", "BAAI/bge-large-en-v1.5"))
+    embed_model = str(manifest.get("embedding_model") or EMBEDDING_MODEL)
     embed_short = embed_model.split("/")[-1]
     embed_dim = int(manifest.get("embedding_dim", 1024) or 1024)
-    llm_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    llm_model = GROQ_MODEL
+    eval_header, eval_rows = _load_eval_sidebar_rows()
 
     # ── Sidebar ────────────────────────────────────────────────────────────────
     with st.sidebar:
@@ -418,7 +465,7 @@ def main() -> None:
                 "Hybrid Fusion α (Dense vs BM25)",
                 min_value=0.0,
                 max_value=1.0,
-                value=0.7,
+                value=DEFAULT_ALPHA,
                 step=0.05,
                 help="0.0 = Sparse BM25 only, 1.0 = Dense BGE only, 0.7 = Tuned Hybrid RRF",
             )
@@ -426,7 +473,7 @@ def main() -> None:
                 "Context Sources (top_k)",
                 min_value=3,
                 max_value=8,
-                value=5,
+                value=DEFAULT_TOP_K,
                 step=1,
             )
 
@@ -443,16 +490,10 @@ def main() -> None:
 
         st.divider()
         st.markdown(
-            '<div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:#9eb7d2;margin-bottom:8px">Offline Benchmark (50Q / 20Q)</div>',
+            f'<div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:#9eb7d2;margin-bottom:8px">{escape_html(eval_header)}</div>',
             unsafe_allow_html=True,
         )
-        for label, value in [
-            ("Recall@10", "1.000"),
-            ("MRR", "0.883"),
-            ("NDCG@10", "0.918"),
-            ("Med Accuracy", "4.60 / 5"),
-            ("Manual Acc", "82.5%"),
-        ]:
+        for label, value in eval_rows:
             st.markdown(
                 f"""
             <div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #1f3250">
@@ -490,7 +531,7 @@ def main() -> None:
     if not artifacts_present():
         st.warning(
             "Local chunks and FAISS index were not found (`index/faiss.index`, "
-            "`data/processed/merck_chunks_800_150.json`, `embeddings/ids.json`). "
+            f"`data/processed/{CHUNKS_FILENAME}`, `embeddings/ids.json`). "
             "Run `notebooks/kaggle_t4x2_pipeline.ipynb` on Kaggle GPU T4 x2, download "
             "`medirag_indexes.zip`, and extract it into the `MediRAG` root."
         )
@@ -577,14 +618,14 @@ def main() -> None:
     last_run = st.session_state.get("last_run")
     if not last_run:
         st.markdown(
-            """
+            f"""
         <div style="text-align:center;padding:3.2rem 2rem;border:1px dashed #1f3250;border-radius:14px;margin-top:0.8rem">
             <div style="font-size:34px;opacity:0.35;margin-bottom:0.6rem">⚕</div>
             <div style="font-size:14px;color:#9eb7d2;margin-bottom:0.35rem">
                 Ask any clinical question or pick a Quick Prompt from the sidebar
             </div>
             <div style="font-size:12px;font-family:'JetBrains Mono',monospace;color:#546e8f">
-                Hybrid BGE-large + BM25 RRF &rarr; Top-5 Merck Manual Passages &rarr; Grounded Synthesis
+                Hybrid BGE-large + BM25 RRF &rarr; Top-{top_k} Merck Manual Passages &rarr; Grounded Synthesis
             </div>
         </div>
         """,
@@ -666,7 +707,7 @@ def main() -> None:
             st.markdown(build_source_header_html(i, chunk), unsafe_allow_html=True)
             with st.expander("View retrieved source passage", expanded=(i == 1)):
                 st.markdown(
-                    render_source_chunk_html(chunk.get("content", ""), max_chars=2000),
+                    render_source_chunk_html(chunk.get("content", ""), max_chars=MAX_CHUNK_CHARS),
                     unsafe_allow_html=True,
                 )
 

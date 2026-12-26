@@ -13,6 +13,7 @@ import numpy as np
 from nltk.corpus import stopwords
 from rank_bm25 import BM25Okapi
 
+from rag.config import CHUNKS_PATH, DEFAULT_RETRIEVAL_TOP_K
 from rag.security import (
     MAX_TEXT_BYTES,
     PROJECT_ROOT,
@@ -24,8 +25,7 @@ from rag.security import (
 
 logger = logging.getLogger(__name__)
 
-CHUNKS_PATH = PROJECT_ROOT / "data" / "processed" / "merck_chunks_800_150.json"
-DEFAULT_TOP_K = 10
+DEFAULT_TOP_K = DEFAULT_RETRIEVAL_TOP_K
 
 _FALLBACK_STOPWORDS = frozenset(
     {

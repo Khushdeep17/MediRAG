@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
+import time
 from typing import Any
 
+from rag.config import (
+    DEFAULT_ALPHA,
+    DEFAULT_TOP_K,
+    GROQ_MODEL,
+    MAX_CHUNK_CHARS,
+    MAX_GEN_TOKENS,
+    MAX_TOTAL_CONTEXT_CHARS,
+)
 from rag.llm import GroqLLMClient
 from rag.security import neutralize_prompt_delimiters, validate_query
 from retrieval.fusion import hybrid_search
@@ -17,11 +25,9 @@ logger = logging.getLogger(__name__)
 # CONFIG
 # =====================================================
 
-MODEL_NAME = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-TOP_K_CONTEXT = 5
-MAX_TOKENS = 1200
-MAX_CHUNK_CHARS = 3200
-MAX_TOTAL_CONTEXT_CHARS = 16000
+MODEL_NAME = GROQ_MODEL
+TOP_K_CONTEXT = DEFAULT_TOP_K
+MAX_TOKENS = MAX_GEN_TOKENS
 
 _DEFAULT_LLM: GroqLLMClient | None = None
 
@@ -43,11 +49,13 @@ def format_context(
     chunks: list[dict[str, Any]],
     max_chunk_chars: int = MAX_CHUNK_CHARS,
     max_total_chars: int = MAX_TOTAL_CONTEXT_CHARS,
+    max_chunks: int | None = None,
 ) -> str:
     """Format retrieved chunks with explicit untrusted-source delimiters within safe budget."""
     formatted: list[str] = []
     total_chars = 0
-    for i, chunk in enumerate(chunks[:TOP_K_CONTEXT], 1):
+    selected = chunks if max_chunks is None else chunks[:max_chunks]
+    for i, chunk in enumerate(selected, 1):
         chapter_number = chunk.get("chapter_number", "?")
         chapter_title = neutralize_prompt_delimiters(
             str(chunk.get("chapter_title", "Unknown"))
@@ -92,12 +100,13 @@ question directly instead of summarizing the entire disease.\
 # =====================================================
 
 
-def build_prompt(query: str, context_text: str) -> str:
+def build_prompt(query: str, context_text: str, num_sources: int = TOP_K_CONTEXT) -> str:
     """Construct a delimited prompt isolating untrusted context and query data."""
     safe_context = neutralize_prompt_delimiters(
         context_text, tags=("retrieved_context", "user_question")
     )
     safe_query = neutralize_prompt_delimiters(query)
+    source_upper = max(1, int(num_sources))
     return f"""Answer the question using ONLY the data inside <retrieved_context>.
 
 Answer the user's question directly, not the entire disease. Include only sections
@@ -110,7 +119,7 @@ fit the question.
 
 Use bullet points where helpful. Keep the answer concise, approximately 200-300
 words. Support factual statements with inline citations using exactly [1] through
-[5]. Cite each paragraph with the most relevant source and prefer one citation
+[{source_upper}]. Cite each paragraph with the most relevant source and prefer one citation
 over multiple citations unless they provide distinct information. Do not use
 alternative citation markers or source labels such as (Source 1). Do not add a
 References section; inline citations are sufficient. Do not output raw HTML,
@@ -160,13 +169,14 @@ def clean_answer(raw: str) -> str:
 # =====================================================
 
 
-def generate_answer(
+def generate_answer_with_meta(
     query: str,
     verbose: bool = False,
-    alpha: float = 0.7,
+    alpha: float = DEFAULT_ALPHA,
     top_k: int = TOP_K_CONTEXT,
-) -> tuple[str, list[dict[str, Any]]]:
-    """Validate input, retrieve context chunks, and generate a grounded medical answer."""
+) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    """Validate input, retrieve chunks, generate answer, and return telemetry metadata."""
+    t0 = time.perf_counter()
     validated_query = validate_query(query)
 
     retrieved_chunks = hybrid_search(
@@ -178,13 +188,28 @@ def generate_answer(
     )
 
     if not retrieved_chunks:
-        return "No relevant context retrieved.", []
+        meta = {
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "finish_reason": None,
+            "model": MODEL_NAME,
+            "alpha": alpha,
+            "top_k": top_k,
+            "context_chars": 0,
+            "context_truncated": False,
+            "retrieved_count": 0,
+        }
+        return "No relevant context retrieved.", [], meta
 
     retrieved_chunks = retrieved_chunks[:top_k]
-    context_text = format_context(retrieved_chunks)
-    prompt = build_prompt(validated_query, context_text)
+    context_text = format_context(retrieved_chunks, max_chunks=top_k)
+    context_truncated = any(len(str(c.get("content", ""))) > MAX_CHUNK_CHARS for c in retrieved_chunks)
+    prompt = build_prompt(validated_query, context_text, num_sources=len(retrieved_chunks))
 
-    completion = get_llm_client().chat(
+    client = get_llm_client()
+    completion = client.chat(
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
@@ -195,11 +220,48 @@ def generate_answer(
         presence_penalty=0.0,
     )
 
+    choice = completion.choices[0]
+    finish_reason = getattr(choice, "finish_reason", None)
     if verbose:
-        print(f"Generation finish reason: {completion.choices[0].finish_reason}")
+        print(f"Generation finish reason: {finish_reason}")
 
-    raw_answer = completion.choices[0].message.content
+    usage = getattr(completion, "usage", None)
+    prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+    completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+    total_tokens = int(getattr(usage, "total_tokens", 0) or (prompt_tokens + completion_tokens))
+
+    meta = {
+        "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens,
+        "finish_reason": finish_reason,
+        "model": getattr(client, "model", MODEL_NAME),
+        "alpha": alpha,
+        "top_k": top_k,
+        "context_chars": len(context_text),
+        "context_truncated": context_truncated,
+        "retrieved_count": len(retrieved_chunks),
+    }
+
+    raw_answer = choice.message.content
     if not raw_answer:
-        return "⚠️ Model returned an empty response.", retrieved_chunks
+        return "⚠️ Model returned an empty response.", retrieved_chunks, meta
 
-    return clean_answer(raw_answer), retrieved_chunks
+    return clean_answer(raw_answer), retrieved_chunks, meta
+
+
+def generate_answer(
+    query: str,
+    verbose: bool = False,
+    alpha: float = DEFAULT_ALPHA,
+    top_k: int = TOP_K_CONTEXT,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Validate input, retrieve context chunks, and generate a grounded medical answer."""
+    answer, retrieved_chunks, _meta = generate_answer_with_meta(
+        query,
+        verbose=verbose,
+        alpha=alpha,
+        top_k=top_k,
+    )
+    return answer, retrieved_chunks

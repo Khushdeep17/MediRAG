@@ -16,6 +16,7 @@ from ingestion.clean_text import PDF_PATH as DEFAULT_PDF_PATH
 from ingestion.clean_text import run_clean_pipeline
 from ingestion.indexer import build_dense_index
 from ingestion.section_parser import run_section_parser
+from rag.config import DEFAULT_ALPHA
 from rag.generator import generate_answer
 from rag.security import (
     ArtifactValidationError,
@@ -122,7 +123,7 @@ def main() -> None:
 
     p_q = sub.add_parser("query", help="Run a grounded medical QA query")
     p_q.add_argument("question", help="Medical question")
-    p_q.add_argument("--alpha", type=float, default=0.7, help="Dense RRF weight in [0, 1]")
+    p_q.add_argument("--alpha", type=float, default=DEFAULT_ALPHA, help="Dense RRF weight in [0, 1]")
     p_q.add_argument("--verbose", action="store_true")
     p_q.set_defaults(func=cmd_query)
 

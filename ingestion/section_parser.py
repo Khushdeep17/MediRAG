@@ -7,10 +7,11 @@ import re
 from pathlib import Path
 from typing import Any
 
+from rag.config import CLEANED_PATH, STRUCTURED_PATH
 from rag.security import MAX_TEXT_BYTES, PROJECT_ROOT, resolve_safe_path
 
-INPUT_PATH = PROJECT_ROOT / "data" / "processed" / "merck_cleaned.txt"
-OUTPUT_PATH = PROJECT_ROOT / "data" / "processed" / "merck_structured.json"
+INPUT_PATH = CLEANED_PATH
+OUTPUT_PATH = STRUCTURED_PATH
 
 CHAPTER_REGEX = re.compile(r"^Chapter\s+(\d+)\.\s+(.+)")
 MIN_CHAPTER_CHARS = 50

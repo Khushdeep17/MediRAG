@@ -8,6 +8,7 @@ from pathlib import Path
 from pypdf import PdfReader
 from tqdm import tqdm
 
+from rag.config import CLEANED_PATH, DEFAULT_PDF_PATH
 from rag.security import (
     MAX_PAGE_CHARS,
     MAX_PDF_BYTES,
@@ -22,9 +23,9 @@ from rag.security import (
 # CONFIG
 # ---------------------------------------------------
 
-PDF_PATH = PROJECT_ROOT / "data" / "raw" / "merck_manual.pdf"
-OUTPUT_DIR = PROJECT_ROOT / "data" / "processed"
-OUTPUT_PATH = OUTPUT_DIR / "merck_cleaned.txt"
+PDF_PATH = DEFAULT_PDF_PATH
+OUTPUT_DIR = CLEANED_PATH.parent
+OUTPUT_PATH = CLEANED_PATH
 
 # Keep ONLY core medical pages
 START_PAGE = 53

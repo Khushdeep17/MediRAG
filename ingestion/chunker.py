@@ -9,6 +9,14 @@ from typing import Any
 from tqdm import tqdm
 from transformers import AutoTokenizer
 
+from rag.config import (
+    CHUNK_SIZE,
+    CHUNKS_PATH,
+    EMBEDDING_MODEL,
+    MAX_EMBED_TOKENS,
+    OVERLAP,
+    STRUCTURED_PATH,
+)
 from rag.security import (
     MAX_TEXT_BYTES,
     PROJECT_ROOT,
@@ -17,14 +25,10 @@ from rag.security import (
     resolve_safe_path,
 )
 
-INPUT_PATH = PROJECT_ROOT / "data" / "processed" / "merck_structured.json"
-OUTPUT_DIR = PROJECT_ROOT / "data" / "processed"
-
-CHUNK_SIZE = 800
-OVERLAP = 150
-
-OUTPUT_PATH = OUTPUT_DIR / f"merck_chunks_{CHUNK_SIZE}_{OVERLAP}.json"
-MODEL_NAME = "BAAI/bge-large-en-v1.5"
+INPUT_PATH = STRUCTURED_PATH
+OUTPUT_DIR = CHUNKS_PATH.parent
+OUTPUT_PATH = CHUNKS_PATH
+MODEL_NAME = EMBEDDING_MODEL
 
 _tokenizer: Any = None
 
@@ -69,12 +73,18 @@ def build_chunks(
     model_name: str = MODEL_NAME,
 ) -> list[dict[str, Any]]:
     """Chunk chapter records into token-bounded passage dictionaries with unique chunk_ids."""
+    if chunk_size > MAX_EMBED_TOKENS - 2:
+        raise InputValidationError(
+            f"chunk_size ({chunk_size}) exceeds embedding token budget "
+            f"({MAX_EMBED_TOKENS - 2} content tokens + 2 special tokens)."
+        )
+
     tokenizer = get_tokenizer(model_name)
     all_chunks: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
-    # Encode full chapters before slicing into 800-token chunks; silence >512 length warning.
-    prev_max_len = getattr(tokenizer, "model_max_length", 512)
+    # Encode full chapters before slicing into <=512-ready chunks; silence >512 length warning.
+    prev_max_len = getattr(tokenizer, "model_max_length", MAX_EMBED_TOKENS)
     tokenizer.model_max_length = 10_000_000
     try:
         for chapter in tqdm(chapters, desc="Chunking chapters"):
@@ -92,7 +102,13 @@ def build_chunks(
                         f"Duplicate chunk_id '{chunk_id}' detected; check section_parser output."
                     )
                 seen_ids.add(chunk_id)
-                text_chunk = tokenizer.decode(token_chunk)
+                text_chunk = tokenizer.decode(token_chunk, skip_special_tokens=True)
+                reencoded_len = len(tokenizer.encode(text_chunk, add_special_tokens=True))
+                if reencoded_len > MAX_EMBED_TOKENS:
+                    raise ArtifactValidationError(
+                        f"Chunk '{chunk_id}' re-encodes to {reencoded_len} tokens "
+                        f"(> {MAX_EMBED_TOKENS}); lower CHUNK_SIZE."
+                    )
                 token_len = len(token_chunk)
                 all_chunks.append(
                     {

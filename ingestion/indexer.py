@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,23 +14,46 @@ import torch
 from tqdm import tqdm
 from transformers import AutoModel, AutoTokenizer
 
+from rag.config import (
+    BGE_QUERY_INSTRUCTION,
+    CHUNK_SIZE,
+    CHUNKS_PATH,
+    EMBEDDING_MODEL,
+    EMBEDDINGS_DIR,
+    EMBEDDINGS_PATH,
+    FAISS_INDEX_PATH,
+    IDS_PATH,
+    INDEX_DIR,
+    MANIFEST_PATH,
+    MAX_EMBED_TOKENS,
+    OVERLAP,
+    PASSAGE_PREFIX,
+    POOLING,
+)
 from rag.security import (
     MAX_TEXT_BYTES,
     PROJECT_ROOT,
     ArtifactValidationError,
     resolve_safe_path,
 )
-from retrieval.dense import MANIFEST_PATH, mean_pooling
+from retrieval.dense import cls_pooling
 
-MODEL_NAME = os.getenv("EMBEDDING_MODEL", "BAAI/bge-large-en-v1.5")
+MODEL_NAME = EMBEDDING_MODEL
 
-CHUNKS_PATH = PROJECT_ROOT / "data" / "processed" / "merck_chunks_800_150.json"
-EMBEDDINGS_DIR = PROJECT_ROOT / "embeddings"
-INDEX_DIR = PROJECT_ROOT / "index"
-
-EMBEDDINGS_PATH = EMBEDDINGS_DIR / "embeddings.npy"
-IDS_PATH = EMBEDDINGS_DIR / "ids.json"
-FAISS_INDEX_PATH = INDEX_DIR / "faiss.index"
+__all__ = [
+    "CHUNKS_PATH",
+    "EMBEDDINGS_DIR",
+    "EMBEDDINGS_PATH",
+    "FAISS_INDEX_PATH",
+    "IDS_PATH",
+    "INDEX_DIR",
+    "MANIFEST_PATH",
+    "MODEL_NAME",
+    "build_dense_index",
+    "compute_chunk_ids_hash",
+    "embed_batch",
+    "load_model",
+]
 
 
 def load_model(
@@ -58,13 +80,26 @@ def embed_batch(
     tokenizer: Any,
     model: Any,
     device: str = "cpu",
-) -> np.ndarray:
-    """Encode a batch of passage strings into float32 mean-pooled embeddings."""
+) -> tuple[np.ndarray, int]:
+    """Encode a batch of passage strings into float32 CLS-pooled embeddings.
+
+    Returns ``(embeddings_array, truncated_count)``.
+    """
+    untruncated = tokenizer(
+        texts,
+        padding=False,
+        truncation=False,
+        add_special_tokens=True,
+    )
+    truncated_count = sum(
+        1 for ids in untruncated["input_ids"] if len(ids) > MAX_EMBED_TOKENS
+    )
+
     encoded = tokenizer(
         texts,
         padding=True,
         truncation=True,
-        max_length=512,
+        max_length=MAX_EMBED_TOKENS,
         return_tensors="pt",
     )
     encoded = {k: v.to(device) for k, v in encoded.items()}
@@ -72,8 +107,8 @@ def embed_batch(
     with torch.no_grad():
         output = model(**encoded)
 
-    embeddings = mean_pooling(output, encoded["attention_mask"])
-    return embeddings.cpu().numpy()
+    embeddings = cls_pooling(output)
+    return embeddings.cpu().numpy(), truncated_count
 
 
 def compute_chunk_ids_hash(chunk_ids: list[str]) -> str:
@@ -130,14 +165,24 @@ def build_dense_index(
 
     all_embeddings = []
     id_mapping: list[str] = []
+    total_truncated = 0
 
     print(f"⚡ Generating embeddings (batch_size={resolved_batch_size}, device={resolved_device})...")
     for i in tqdm(range(0, len(chunks), resolved_batch_size), desc="Embedding chunks"):
         batch = chunks[i : i + resolved_batch_size]
-        texts = [f"passage: {chunk['content']}" for chunk in batch]
-        batch_embeddings = embed_batch(texts, tokenizer, model, device=resolved_device)
+        texts = [f"{PASSAGE_PREFIX}{chunk['content']}" for chunk in batch]
+        batch_embeddings, batch_truncated = embed_batch(
+            texts, tokenizer, model, device=resolved_device
+        )
+        total_truncated += batch_truncated
         all_embeddings.append(batch_embeddings)
         id_mapping.extend([str(chunk["chunk_id"]) for chunk in batch])
+
+    if total_truncated > 0:
+        print(
+            f"⚠️  Warning: {total_truncated}/{len(chunks)} chunks exceeded "
+            f"{MAX_EMBED_TOKENS} tokens and were truncated."
+        )
 
     embeddings_matrix = np.vstack(all_embeddings).astype("float32")
     if not np.isfinite(embeddings_matrix).all():
@@ -157,8 +202,15 @@ def build_dense_index(
 
     manifest = {
         "chunk_count": len(chunks),
+        "chunk_size": CHUNK_SIZE,
+        "overlap": OVERLAP,
         "embedding_model": model_name,
         "embedding_dim": dim,
+        "pooling": POOLING,
+        "max_embed_tokens": MAX_EMBED_TOKENS,
+        "query_instruction": BGE_QUERY_INSTRUCTION,
+        "passage_prefix": PASSAGE_PREFIX,
+        "truncated_chunks": total_truncated,
         "chunk_ids_hash": compute_chunk_ids_hash(id_mapping),
         "chunks_file": str(safe_chunks.relative_to(PROJECT_ROOT).as_posix()),
         "index_file": str(safe_faiss.relative_to(PROJECT_ROOT).as_posix()),

@@ -9,6 +9,7 @@ from typing import Any
 
 from groq import APIError, Groq
 
+from rag.config import GROQ_JUDGE_MODEL, GROQ_MODEL
 from rag.security import (
     LLMAuthenticationError,
     get_required_api_key,
@@ -18,9 +19,28 @@ from rag.security import (
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-DEFAULT_JUDGE_MODEL = os.getenv("GROQ_JUDGE_MODEL", "llama-3.3-70b-versatile")
+DEFAULT_MODEL = GROQ_MODEL
+DEFAULT_JUDGE_MODEL = GROQ_JUDGE_MODEL
 REQUEST_TIMEOUT_SECONDS = 60.0
+MAX_RETRY_AFTER_SECONDS = 60.0
+
+
+def _retry_after_seconds(exc: BaseException) -> float | None:
+    """Parse HTTP Retry-After header from a 429 API response if numeric."""
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if not headers:
+        return None
+    raw = headers.get("retry-after") or headers.get("Retry-After")
+    if raw is None:
+        return None
+    try:
+        delay = float(str(raw).strip())
+    except ValueError:
+        return None
+    if delay <= 0:
+        return None
+    return min(delay, MAX_RETRY_AFTER_SECONDS)
 
 
 def _is_rate_limit_error(exc: BaseException) -> bool:
@@ -86,5 +106,8 @@ class GroqLLMClient:
                     handle_llm_exception(exc, logger, provider="Groq API")
                 if attempt >= self.max_retries or not _is_rate_limit_error(exc):
                     handle_llm_exception(exc, logger, provider="Groq API")
-                time.sleep(self.retry_backoff * (2**attempt))
+                retry_delay = _retry_after_seconds(exc)
+                if retry_delay is None:
+                    retry_delay = self.retry_backoff * (2**attempt)
+                time.sleep(retry_delay)
         raise RuntimeError("Unreachable retry loop exit.")
