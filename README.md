@@ -7,7 +7,7 @@
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.69+-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io)
 [![Tests](https://img.shields.io/badge/Tests-26_Passed-brightgreen)](tests/)
 
-**MediRAG** is a citation-grounded clinical retrieval-augmented QA system over **The Merck Manual of Diagnosis & Therapy (19th Edition)** — `351` parsed chapters and `7,443` token-bounded passages (`450` tokens / `90` overlap, `0` truncated). It pairs official `BAAI/bge-large-en-v1.5` **CLS-pooled** dense search (`FAISS IndexFlatIP`) with `BM25` lexical search via weighted Reciprocal Rank Fusion (`α = 0.7`), generating inline-cited clinical answers via `openai/gpt-oss-120b` on Groq inside a hardened Streamlit workspace.
+**MediRAG** is a citation-grounded clinical retrieval-augmented QA system over **The Merck Manual of Diagnosis & Therapy (19th Edition)** — `351` parsed chapters and `7,443` token-bounded passages (`450` tokens, `90`-token overlap). It fuses `BAAI/bge-large-en-v1.5` **CLS-pooled** dense retrieval (`FAISS IndexFlatIP`) with `BM25` lexical search via weighted Reciprocal Rank Fusion (`α = 0.7`), generating inline-cited answers with `openai/gpt-oss-120b` on Groq inside a hardened Streamlit workspace.
 
 ---
 
@@ -15,7 +15,7 @@
 
 ```mermaid
 flowchart LR
-    PDF["Merck Manual 19th Ed. (351 Chapters)"] --> Ingest["Clean · Parse · 450/90 Token Chunking (0 Truncated)"]
+    PDF["Merck Manual 19th Ed. (351 Chapters)"] --> Ingest["Clean · Parse · 450/90 Token Chunking"]
     Ingest --> Index[("Hybrid Store: FAISS (BGE-large CLS 1024d) + BM25")]
     UI["Streamlit Clinical UI (3 Tabs · XSS-Safe)"] --> RRF["Weighted RRF Fusion (α=0.7 · Top-5)"]
     RRF <--> Index
@@ -29,8 +29,8 @@ flowchart LR
 
 ## Tech Stack
 
-- **Ingestion & Chunking:** `pypdf`, chapter-level parser (`351` unique Merck chapters), token-aware `450/90` chunker (`rag/config.py` single source of truth), SHA-256 `index_manifest.json`
-- **Embeddings & Retrieval:** `BAAI/bge-large-en-v1.5` (1024-dim, official **CLS pooling**, query instruction prefix, no passage prefix), `FAISS IndexFlatIP`, `BM25Okapi` (`rank-bm25`), weighted RRF (`fusion.py`)
+- **Ingestion & Chunking:** `pypdf`, chapter-level parser (`351` unique Merck chapters), token-aware `450/90` chunker (centralized in `rag/config.py`), SHA-256 `index_manifest.json`
+- **Embeddings & Retrieval:** `BAAI/bge-large-en-v1.5` (1024-dim, CLS pooling, query instruction prefix), `FAISS IndexFlatIP`, `BM25Okapi` (`rank-bm25`), weighted RRF (`fusion.py`)
 - **Generation & Safety:** Groq `openai/gpt-oss-120b` (generator) + `qwen/qwen3.8-27b` (cross-family judge), XML-style untrusted-context delimiters, HTML/Markdown XSS sanitization, fail-fast `401`/`403` auth & `429 Retry-After` handling
 - **UI & Indexing:** `Streamlit` (Clinical Answer · Verified Sources · Grounding & Retrieval Details), Kaggle `GPU T4 x2` builder (`notebooks/kaggle_t4x2_pipeline.ipynb`)
 - **Evaluation & Quality:** Modular 4-stage resumable suite (`ir_metrics`, `generation_eval`, `auto_metrics`, `manual_grades`, `plot_dashboard`), `pytest` (`26` tests), `ruff`, `mypy`
@@ -39,10 +39,10 @@ flowchart LR
 
 ## Key Features
 
-- **Zero-Truncation BGE v1.5 Pipeline:** Fixes E5 pooling/prefix drift with official **CLS pooling**, no passage prefix, and `450`-token / `90`-overlap chunks (`avg 439.72` tokens, `0/7,443` truncated at indexing, `0/48` clipped at generation), verified by `chunk_ids_hash` and `pooling` checks in `index_manifest.json`.
-- **Hybrid Weighted RRF Retrieval:** Fuses dense semantic similarity and BM25 lexical matching (`α = 0.7`, tunable in UI/CLI); beats dense-only on strict chunk-anchor ranking (`0.7896` vs `0.7762` MRR, `0.8292` vs `0.8190` NDCG@10).
-- **Grounded Clinical Synthesis & Refusal Safety:** Isolates retrieved passages and user queries inside delimiters, emits inline `[1]`–`[N]` citations, strips `<think>` blocks and malformed brackets, and refuses unsupported or out-of-scope queries (`"Not covered in provided context."` — `8/8` unanswerable refused, including unsafe patient-specific dosing).
-- **Security Hardening & Reproducible Eval:** Escapes retrieved HTML, blocks `javascript:`/`data:` URIs and tracking pixels, redacts API keys, and ships a resumable 4-stage benchmark with full `provenance` metadata and a single 2×2 dashboard.
+- **Token-Bounded BGE v1.5 Indexing:** Chunks chapters to `450` tokens with `90`-token overlap (`avg 439.72` tokens) inside BGE's 512-token window using CLS pooling and official query instructions, validated against `chunk_ids_hash` and pooling metadata in `index_manifest.json`.
+- **Hybrid Weighted RRF Retrieval:** Combines semantic dense vectors (`FAISS`) and lexical scoring (`BM25`) with tunable `α` (`0.7` default); outperforms standalone dense and sparse retrieval on chunk-anchor ranking (`0.7896` MRR, `0.8292` NDCG@10).
+- **Grounded Synthesis & Refusal Guardrails:** Isolates retrieved context and user input in XML delimiters, enforces inline `[1]`–`[N]` source citations, and refuses unsupported or out-of-scope clinical queries (`"Not covered in provided context."` — `8/8` unanswerable refused).
+- **Security Hardening & Reproducible Evaluation:** Escapes retrieved HTML, blocks unsafe URIs and tracking pixels, redacts API keys, and ships a checkpointed 4-stage benchmark with `provenance` tracking and a single 2×2 dashboard.
 
 ---
 
@@ -64,18 +64,18 @@ Full metrics & provenance: [`evals/generation_eval_report.json`](evals/generatio
 ## Quickstart
 
 ```powershell
-# 1. Activate existing uv venv & configure API key
+# 1. Activate uv virtual environment & configure API key
 .\.venv\Scripts\Activate.ps1
-Copy-Item .env.example .env   # set GROQ_API_KEY=... (optional: GROQ_JUDGE_MODEL=qwen/qwen3.8-27b)
+Copy-Item .env.example .env   # set GROQ_API_KEY=...
 
-# 2. Build/restore Kaggle artifacts: run notebooks/kaggle_t4x2_pipeline.ipynb on GPU T4 x2,
+# 2. Build/restore index artifacts: run notebooks/kaggle_t4x2_pipeline.ipynb on Kaggle GPU T4 x2,
 #    extract medirag_indexes.zip into the repo root, then verify manifest & hashes:
 python main.py verify-artifacts
 
 # 3. Launch the clinical Streamlit workspace
 streamlit run app.py
 
-# 4. Run checks or reproducible eval stages
+# 4. Run checks or reproducible evaluation stages
 pytest -q
 ruff check .
 mypy main.py app.py rag ingestion retrieval evals tests
@@ -86,7 +86,7 @@ mypy main.py app.py rag ingestion retrieval evals tests
 
 ## Disclaimer
 
-MediRAG is an educational and information-retrieval engineering showcase built on **The Merck Manual of Diagnosis & Therapy, 19th Edition** (certain historical passages — e.g., activated protein C in sepsis or older *H. pylori* eradication rates — reflect that edition faithfully rather than current guidelines). It is **not** a medical device and must **not** be used for diagnosis, prescribing, or clinical care decisions.
+MediRAG is an educational and information-retrieval showcase built on **The Merck Manual of Diagnosis & Therapy, 19th Edition**. It is **not** a medical device and must **not** be used for diagnosis, prescribing, or clinical care decisions.
 
 ---
 

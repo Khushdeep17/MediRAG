@@ -17,8 +17,8 @@ MAX_EMBED_TOKENS = 512
 BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 PASSAGE_PREFIX = ""
 
-# 450 tokens leaves 60+ tokens of headroom below BGE's 512-token limit
-# after [CLS]/[SEP] special tokens and minor decode/re-encode drift.
+# 450 content tokens keep every chunk safely within BGE's 512-token limit
+# after [CLS]/[SEP] special tokens.
 CHUNK_SIZE = 450
 OVERLAP = 90
 

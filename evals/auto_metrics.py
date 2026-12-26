@@ -78,8 +78,8 @@ def compute_auto_metrics(
 ) -> dict[str, Any]:
     """Compute deterministic medical RAG metrics over captured generation records.
 
-    Scores lexical grounding against full retrieved chunk ``content`` (never a 500-char
-    snippet), checks out-of-range citation indices, and tracks unanswerable refusal safety.
+    Scores lexical grounding against full retrieved chunk ``content``, verifies
+    inline citation index bounds, and tracks unanswerable refusal accuracy.
     """
     per_question: list[dict[str, Any]] = []
     by_tier_items: dict[str, list[dict[str, Any]]] = defaultdict(list)

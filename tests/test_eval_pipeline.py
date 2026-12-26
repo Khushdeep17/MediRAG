@@ -184,7 +184,7 @@ def test_generation_capture_no_truncation_and_resume_with_ids(tmp_path: Path) ->
     assert cap["total_queries"] == 2
     assert cap["refusal_accuracy"] == 1.0
     assert cap["citation_coverage"] == 1.0
-    # Must preserve full text past legacy [:500] snippet cap!
+    # Full chunk content must be preserved in saved capture records.
     saved_chunk = cap["records"][0]["retrieved_chunks"][0]["content"]
     assert "TAIL_MARKER_450_TOKENS" in saved_chunk
     assert len(saved_chunk) > 2500
@@ -241,7 +241,7 @@ def test_judge_generous_context_resume_and_unanswerable_skip(tmp_path: Path) -> 
     assert res1["avg_medical_accuracy"] == 5.0
     assert fake_client.chat.call_count == 1
 
-    # HTTP 404 NotFoundError (retired judge model) must fail fast in 1 attempt, not retry 3x.
+    # HTTP 404 NotFoundError must fail fast in 1 attempt without retrying.
     import groq
     import httpx
 
@@ -249,7 +249,7 @@ def test_judge_generous_context_resume_and_unanswerable_skip(tmp_path: Path) -> 
     resp = httpx.Response(404, request=req)
     not_found = groq.NotFoundError("model_not_found", response=resp, body={})
     failing_client = SimpleNamespace(
-        model="retired-model",
+        model="missing-model",
         chat=MagicMock(side_effect=not_found),
     )
     with pytest.raises(RuntimeError, match="HTTP 404"):

@@ -33,7 +33,7 @@ from rag.security import (
 
 logger = logging.getLogger(__name__)
 
-# Generous judge budgets (fixes legacy context[:1500] and answer[:1200] truncation).
+# Judge context and answer character budgets.
 MAX_JUDGE_CONTEXT_CHARS = 16000
 MAX_JUDGE_ANSWER_CHARS = 4000
 JUDGE_RETRY_DELAY = 2.0
@@ -53,7 +53,7 @@ def _record_key(item: dict[str, Any], fallback_idx: int) -> str:
 
 
 def _serialize_chunk(chunk: dict[str, Any]) -> dict[str, Any]:
-    """Serialize retrieved chunk with full content up to MAX_CHUNK_CHARS (no [:500] clip)."""
+    """Serialize a retrieved chunk with content bounded by MAX_CHUNK_CHARS."""
     return {
         "chunk_id": str(chunk.get("chunk_id", "")),
         "chapter_number": chunk.get("chapter_number"),

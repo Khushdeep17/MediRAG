@@ -453,7 +453,7 @@ def test_ingestion_bounds_and_kaggle_notebook_structure() -> None:
     assert [r["chapter_number"] for r in records] == [23, 24]
     assert "Portal Hypertension develops" in records[0]["content"]
 
-    # Verify format_context preserves full 450-token chunks without legacy clipping
+    # Verify format_context preserves full 450-token chunks within MAX_CHUNK_CHARS
     long_content = "A" * 2800 + " PORTAL_HYPERTENSION_MARKER"
     ctx = gen_mod.format_context(
         [{"chunk_id": "23_5", "chapter_number": 23, "chapter_title": "Liver", "content": long_content}]
@@ -494,7 +494,7 @@ def test_bge_cls_pooling_and_prefixes(
     cls_vec = dense_mod.cls_pooling(out)
     assert torch.allclose(cls_vec, torch.tensor([[1.0, 2.0, 3.0, 4.0]]))
 
-    # 2. encode_query must use official BGE query instruction (not E5 "query: ") and cls_pooling
+    # 2. encode_query must use BGE_QUERY_INSTRUCTION and cls_pooling
     captured_query_inputs: list[str] = []
 
     def fake_tok(text: str, **kwargs: object) -> dict[str, torch.Tensor]:
@@ -517,7 +517,7 @@ def test_bge_cls_pooling_and_prefixes(
     assert not captured_query_inputs[0].startswith("query: ")
     assert np.isclose(np.linalg.norm(q_vec[0]), 1.0, atol=1e-5)
 
-    # 3. build_dense_index must NOT add "passage: ", must use cls_pooling, and write manifest fields
+    # 3. build_dense_index must encode raw passages with cls_pooling and write manifest fields
     repo = tmp_path / "repo"
     (repo / "data" / "processed").mkdir(parents=True)
     (repo / "embeddings").mkdir(parents=True)
@@ -660,7 +660,7 @@ def test_chunk_bounds_and_format_context_top_k(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(InputValidationError, match="embedding token budget"):
         chunker_mod.build_chunks(chapters, chunk_size=511, overlap=50)
 
-    # format_context must preserve all 8 chunks when top_k=8 (previously clipped at 5)
+    # format_context must preserve all 8 chunks when top_k=8
     eight_chunks = [
         {
             "chunk_id": f"1_{i}",
@@ -732,7 +732,7 @@ def test_generate_answer_with_meta_and_retry_after(
     assert sleeps == [3.0]
 
 
-def test_no_stale_e5_or_800_150_references_in_core_code() -> None:
+def test_bge_and_centralized_config_conventions_in_core_code() -> None:
     targets = [
         *list((PROJECT_ROOT / "rag").glob("*.py")),
         *list((PROJECT_ROOT / "ingestion").glob("*.py")),
@@ -741,11 +741,11 @@ def test_no_stale_e5_or_800_150_references_in_core_code() -> None:
         PROJECT_ROOT / "main.py",
         PROJECT_ROOT / "notebooks" / "kaggle_t4x2_pipeline.ipynb",
     ]
-    forbidden = ("800_150", "mean_pooling", "passage: ", '"query: "')
+    disallowed = ("800_150", "mean_pooling", "passage: ", '"query: "')
     for path in targets:
         text = path.read_text(encoding="utf-8")
-        for token in forbidden:
-            assert token not in text, f"Stale token {token!r} found in {path.name}"
+        for token in disallowed:
+            assert token not in text, f"Disallowed token {token!r} found in {path.name}"
 
 
 # ==============================================================================
@@ -808,6 +808,6 @@ def test_streamlit_app_sanitizes_xss_and_recovers_from_auth_error(
     assert "authentication failed" in at.error[0].value.lower()
     assert "gsk_should_never_show" not in at.error[0].value
     assert at.session_state["generating"] is False
-    # Stale Nov 29 metrics without provenance must never be displayed in sidebar
+    # Metrics without provenance metadata must not be displayed in sidebar
     assert "4.60 / 5" not in rendered_md
     assert "82.5%" not in rendered_md
