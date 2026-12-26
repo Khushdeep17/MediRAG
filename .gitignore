@@ -54,9 +54,10 @@ index/*
 *.zip
 *.tar.gz
 
-# Temporary eval outputs containing retrieved chunks
+# Temporary eval outputs containing retrieved chunks or generated answers
 evals/*outputs*.json
 evals/*results*.json
+evals/manual_grading_sheet.json
 
 # HuggingFace & Jupyter
 .cache/

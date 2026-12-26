@@ -159,7 +159,7 @@ def clean_answer(raw: str) -> str:
         else:
             raw = raw.split("<think>")[0].strip()
 
-    raw = re.sub(r"【(\d+)(?:†[^】]*)?】", r"[\1]", raw)
+    raw = re.sub(r"【(\d+)(?:†[^】\]]*)?[】\]]", r"[\1]", raw)
     raw = re.split(r"(?im)^\s*(?:#{1,6}\s*)?References\s*:?\s*$", raw, maxsplit=1)[0]
     return raw.strip()
 

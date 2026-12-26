@@ -27,7 +27,7 @@ OVERLAP = 90
 # =====================================================
 
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-GROQ_JUDGE_MODEL = os.getenv("GROQ_JUDGE_MODEL", "llama-3.3-70b-versatile")
+GROQ_JUDGE_MODEL = os.getenv("GROQ_JUDGE_MODEL", "qwen/qwen3.8-27b")
 
 DEFAULT_ALPHA = 0.7
 DEFAULT_TOP_K = 5

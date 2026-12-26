@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import torch
 
-from evals import llm_judge
+from evals import generation_eval as gen_eval_mod
 from ingestion import chunker as chunker_mod
 from ingestion import indexer as indexer_mod
 from ingestion.chunker import chunk_tokens
@@ -218,12 +218,16 @@ def test_llm_judge_fails_fast_on_403_without_retries(
 
     fake_sdk = MagicMock()
     fake_sdk.chat.completions.create.side_effect = auth_exc
-    llm = GroqLLMClient(model="llama-3.3-70b-versatile")
+    llm = GroqLLMClient(model="qwen/qwen3.8-27b")
     monkeypatch.setattr(llm, "get_client", lambda: fake_sdk)
-    monkeypatch.setattr(llm_judge, "get_judge_client", lambda: llm)
 
     with caplog.at_level(logging.ERROR), pytest.raises(LLMAuthenticationError):
-        llm_judge.call_judge("How is asthma treated?", "Context", "Answer")
+        gen_eval_mod.call_judge(
+            "How is asthma treated?",
+            "Context",
+            "Answer",
+            judge_client=llm,
+        )
 
     assert fake_sdk.chat.completions.create.call_count == 1
 
@@ -264,11 +268,18 @@ def test_neutralize_prompt_delimiters_is_case_insensitive() -> None:
 
 
 def test_clean_answer_strips_think_and_references() -> None:
-    raw = "<think>internal reasoning</think>\n## Overview\nAsthma is chronic【1†Merck】.\n\n## References\n[1] Merck"
+    raw = (
+        "<think>internal reasoning</think>\n"
+        '## Overview\nAsthma is chronic【1†Merck】 and controlled【2†source index="2"].\n\n'
+        "## References\n[1] Merck"
+    )
     cleaned = gen_mod.clean_answer(raw)
     assert "internal reasoning" not in cleaned
     assert "References" not in cleaned
     assert "[1]" in cleaned
+    assert "[2]" in cleaned
+    assert "【" not in cleaned
+    assert "†" not in cleaned
 
 
 # ==============================================================================

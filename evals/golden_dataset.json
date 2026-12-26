@@ -1,0 +1,386 @@
+[
+  {
+    "id": "q_01",
+    "tier": "direct",
+    "expected_chapter": 178,
+    "expected_terms": ["migraine", "triptan", "photophobia"],
+    "question": "What are the causes and treatment of migraine?",
+    "ground_truth": "Covers triggers/vascular-neurogenic pathophysiology (trigeminal-vascular system) and acute/preventive therapy (triptans, NSAIDs, antiemetics, beta-blockers, topiramate, or valproate as stated in Merck Ch. 178)."
+  },
+  {
+    "id": "q_02",
+    "tier": "direct",
+    "expected_chapter": 183,
+    "expected_terms": ["parkinson", "tremor", "bradykinesia"],
+    "question": "What are the symptoms of Parkinson disease?",
+    "ground_truth": "Lists cardinal motor features: resting tremor, rigidity, bradykinesia, and postural instability, plus nonmotor/associated signs documented in Ch. 183."
+  },
+  {
+    "id": "q_03",
+    "tier": "direct",
+    "expected_chapter": 176,
+    "expected_terms": ["seizure", "epilepsy", "eeg"],
+    "question": "How is epilepsy diagnosed and managed?",
+    "ground_truth": "Describes clinical history, EEG/neuroimaging evaluation, seizure classification, and antiseizure drug therapy/status epilepticus or surgical options in Ch. 176."
+  },
+  {
+    "id": "q_04",
+    "tier": "direct",
+    "expected_chapter": 184,
+    "expected_terms": ["multiple sclerosis", "demyelination", "cns"],
+    "question": "What causes multiple sclerosis?",
+    "ground_truth": "Explains immune-mediated demyelination in the CNS with genetic and environmental contributions as described in Ch. 184."
+  },
+  {
+    "id": "q_05",
+    "tier": "direct",
+    "expected_chapter": 191,
+    "expected_terms": ["asthma", "inhaled", "corticosteroid"],
+    "question": "How is asthma treated?",
+    "ground_truth": "Covers trigger avoidance, controller therapy (inhaled corticosteroids, LABAs, leukotriene modifiers), and rescue/acute bronchodilators (short-acting beta-agonists, systemic corticosteroids)."
+  },
+  {
+    "id": "q_06",
+    "tier": "direct",
+    "expected_chapter": 192,
+    "expected_terms": ["copd", "smoking", "bronchodilator"],
+    "question": "What are the causes and management of COPD?",
+    "ground_truth": "Identifies smoking/inhaled irritants (and alpha-1 antitrypsin deficiency) as causes, with smoking cessation, bronchodilators, corticosteroids, pulmonary rehabilitation, and oxygen therapy."
+  },
+  {
+    "id": "q_07",
+    "tier": "direct",
+    "expected_chapter": 105,
+    "expected_terms": ["iron", "ferritin", "blood loss"],
+    "question": "What causes iron deficiency anemia?",
+    "ground_truth": "Identifies chronic blood loss (GI or menstrual), inadequate intake, malabsorption, and increased demand (pregnancy/growth) per Ch. 105."
+  },
+  {
+    "id": "q_08",
+    "tier": "direct",
+    "expected_chapter": 99,
+    "expected_terms": ["diabetes", "insulin", "glucose"],
+    "question": "How is diabetes mellitus managed?",
+    "ground_truth": "Covers diet/exercise, glycemic monitoring, insulin (essential in type 1), oral/injectable antihyperglycemic agents, and complication prevention per Ch. 99."
+  },
+  {
+    "id": "q_09",
+    "tier": "direct",
+    "expected_chapter": 93,
+    "expected_terms": ["hypothyroidism", "hashimoto", "thyroxine"],
+    "question": "What are the causes and symptoms of hypothyroidism?",
+    "ground_truth": "Covers primary (Hashimoto thyroiditis, iodine deficiency, post-ablative/surgical) and secondary causes, plus fatigue, cold intolerance, weight gain, constipation, dry skin, and bradycardia."
+  },
+  {
+    "id": "q_10",
+    "tier": "direct",
+    "expected_chapter": 94,
+    "expected_terms": ["cushing", "cortisol", "acth"],
+    "question": "What causes Cushing syndrome?",
+    "ground_truth": "Differentiates exogenous corticosteroid use, ACTH-dependent causes (pituitary adenoma / Cushing disease, ectopic ACTH), and ACTH-independent adrenal tumors/hyperplasia."
+  },
+  {
+    "id": "q_11",
+    "tier": "direct",
+    "expected_chapter": 208,
+    "expected_terms": ["hypertension", "diuretic", "ace inhibitor"],
+    "question": "What are the risk factors and treatment of hypertension?",
+    "ground_truth": "Covers risk factors (age, obesity, sodium intake, genetics, secondary causes), lifestyle modifications, and drug classes (thiazide diuretics, ACE inhibitors, ARBs, calcium channel blockers, beta-blockers)."
+  },
+  {
+    "id": "q_12",
+    "tier": "direct",
+    "expected_chapter": 211,
+    "expected_terms": ["heart failure", "ejection fraction", "diuretic"],
+    "question": "How is heart failure classified and managed?",
+    "ground_truth": "Explains systolic/diastolic or left/right classification and NYHA functional class, plus sodium/fluid management, diuretics, ACE inhibitors/ARBs, beta-blockers, aldosterone antagonists, and devices."
+  },
+  {
+    "id": "q_13",
+    "tier": "direct",
+    "expected_chapter": 13,
+    "expected_terms": ["peptic ulcer", "pylori", "nsaid"],
+    "question": "What causes peptic ulcer disease and how is it treated?",
+    "ground_truth": "Attributes most ulcers to H. pylori infection and NSAIDs; treatment covers acid suppression (PPIs, H2 blockers) and H. pylori eradication regimens."
+  },
+  {
+    "id": "q_14",
+    "tier": "direct",
+    "expected_chapter": 19,
+    "expected_terms": ["crohn", "transmural", "diarrhea"],
+    "question": "What are the symptoms and management of Crohn disease?",
+    "ground_truth": "Lists chronic diarrhea, abdominal pain, weight loss, fever, and fistulas/strictures; management includes aminosalicylates/corticosteroids, immunomodulators, biologics, nutritional support, and surgery."
+  },
+  {
+    "id": "q_15",
+    "tier": "direct",
+    "expected_chapter": 196,
+    "expected_terms": ["pneumonia", "antibiotic", "chest"],
+    "question": "How is pneumonia diagnosed and treated?",
+    "ground_truth": "Covers chest x-ray/clinical findings, microbiologic testing, severity assessment, and empiric/targeted antibiotic therapy per Ch. 196."
+  },
+  {
+    "id": "q_16",
+    "tier": "indirect",
+    "expected_chapter": 178,
+    "expected_terms": ["migraine", "photophobia", "nausea"],
+    "question": "A patient presents with recurring severe headaches with nausea and light sensitivity. What is the diagnosis and management?",
+    "ground_truth": "Identifies migraine; covers acute symptomatic/abortive treatment (triptans, NSAIDs, antiemetics) and preventive options if frequent/severe."
+  },
+  {
+    "id": "q_17",
+    "tier": "indirect",
+    "expected_chapter": 183,
+    "expected_terms": ["resting tremor", "rigidity", "bradykinesia"],
+    "question": "What neurological condition causes resting tremor, rigidity, and bradykinesia?",
+    "ground_truth": "Identifies Parkinson disease (parkinsonism) caused by degeneration of dopaminergic neurons in the substantia nigra."
+  },
+  {
+    "id": "q_18",
+    "tier": "indirect",
+    "expected_chapter": 176,
+    "expected_terms": ["status epilepticus", "seizure", "benzodiazepine"],
+    "question": "How do you manage uncontrolled seizures in an adult patient?",
+    "ground_truth": "Addresses emergency stabilization/status epilepticus management (airway, lorazepam/benzodiazepine, IV antiseizure agents) and optimizing maintenance therapy."
+  },
+  {
+    "id": "q_19",
+    "tier": "indirect",
+    "expected_chapter": 184,
+    "expected_terms": ["myelin", "plaque", "axonal"],
+    "question": "What is the pathophysiology behind demyelination in the CNS?",
+    "ground_truth": "Describes inflammatory immune-mediated destruction of myelin sheaths forming CNS plaques with impaired axonal conduction."
+  },
+  {
+    "id": "q_20",
+    "tier": "indirect",
+    "expected_chapter": 173,
+    "expected_terms": ["stroke", "ct", "ischemic"],
+    "question": "Patient with focal neurological deficits of sudden onset — what is the workup?",
+    "ground_truth": "Suspects acute stroke; prioritizes rapid noncontrast CT/MRI to exclude hemorrhage, glucose/labs, ECG, vascular imaging, and thrombolysis eligibility assessment."
+  },
+  {
+    "id": "q_21",
+    "tier": "indirect",
+    "expected_chapter": 191,
+    "expected_terms": ["asthma", "bronchodilator", "corticosteroid"],
+    "question": "How is reversible airflow obstruction treated in adults?",
+    "ground_truth": "Identifies asthma management with inhaled corticosteroids, beta-2 agonists, leukotriene modifiers, and acute rescue protocols."
+  },
+  {
+    "id": "q_22",
+    "tier": "indirect",
+    "expected_chapter": 192,
+    "expected_terms": ["cor pulmonale", "exacerbation", "hypoxemia"],
+    "question": "What long-term complications arise from progressive airflow limitation in smokers?",
+    "ground_truth": "Identifies COPD complications such as acute exacerbations, chronic hypoxemia/hypercapnia, pulmonary hypertension, cor pulmonale, polycythemia, and weight loss."
+  },
+  {
+    "id": "q_23",
+    "tier": "indirect",
+    "expected_chapter": 141,
+    "expected_terms": ["tuberculosis", "isoniazid", "rifampin"],
+    "question": "How is acid-fast bacilli infection of the lungs managed?",
+    "ground_truth": "Identifies pulmonary tuberculosis; details multidrug therapy (isoniazid, rifampin, pyrazinamide, ethambutol) and isolation/adherence monitoring."
+  },
+  {
+    "id": "q_24",
+    "tier": "indirect",
+    "expected_chapter": 105,
+    "expected_terms": ["iron", "ferritin", "blood loss"],
+    "question": "A patient has low hemoglobin and low ferritin — what are the causes and treatment?",
+    "ground_truth": "Diagnoses iron deficiency anemia; evaluates underlying source of blood loss/malabsorption and treats with oral or parenteral iron plus correcting the cause."
+  },
+  {
+    "id": "q_25",
+    "tier": "indirect",
+    "expected_chapter": 99,
+    "expected_terms": ["metformin", "insulin", "glucose"],
+    "question": "How is hyperglycemia managed in a patient with insulin resistance?",
+    "ground_truth": "Describes type 2 diabetes management: lifestyle modification, metformin/oral antihyperglycemics, and insulin when targets are unmet."
+  },
+  {
+    "id": "q_26",
+    "tier": "indirect",
+    "expected_chapter": 93,
+    "expected_terms": ["tsh", "thyroxine", "hypothyroidism"],
+    "question": "What clinical signs suggest an underactive thyroid and how is it corrected?",
+    "ground_truth": "Lists hypothyroid signs (cold intolerance, constipation, fatigue, hoarseness, dry skin, bradycardia) and confirms/treats with L-thyroxine titrated to TSH."
+  },
+  {
+    "id": "q_27",
+    "tier": "indirect",
+    "expected_chapter": 94,
+    "expected_terms": ["dexamethasone", "acth", "cortisol"],
+    "question": "How is cortisol excess from an adrenal or pituitary source differentiated and treated?",
+    "ground_truth": "Uses serum ACTH levels, dexamethasone suppression testing, and pituitary/adrenal imaging to distinguish pituitary adenoma, ectopic ACTH, and adrenal lesions, followed by targeted resection or medical blockade."
+  },
+  {
+    "id": "q_28",
+    "tier": "indirect",
+    "expected_chapter": 208,
+    "expected_terms": ["sodium", "diuretic", "weight"],
+    "question": "What lifestyle and pharmacological interventions reduce blood pressure?",
+    "ground_truth": "Details weight loss, sodium restriction, regular aerobic exercise, moderation of alcohol, smoking cessation, and antihypertensive drug classes."
+  },
+  {
+    "id": "q_29",
+    "tier": "indirect",
+    "expected_chapter": 211,
+    "expected_terms": ["echocardiography", "ejection fraction", "ace inhibitor"],
+    "question": "How is reduced cardiac ejection fraction diagnosed and compensated?",
+    "ground_truth": "Diagnoses systolic heart failure via echocardiography (and BNP/chest x-ray) and treats with ACE inhibitors/ARBs, beta-blockers, aldosterone antagonists, diuretics, and devices when indicated."
+  },
+  {
+    "id": "q_30",
+    "tier": "indirect",
+    "expected_chapter": 13,
+    "expected_terms": ["pylori", "clarithromycin", "bismuth"],
+    "question": "What are the first and second line therapies for H. pylori related gastric disease?",
+    "ground_truth": "Details PPI-based triple therapy (PPI + clarithromycin + amoxicillin or metronidazole) and quadruple/bismuth-based regimens for treatment failure or resistance."
+  },
+  {
+    "id": "q_31",
+    "tier": "hard",
+    "expected_chapter": 93,
+    "expected_terms": ["amiodarone", "lithium", "thyroid"],
+    "question": "What mechanisms explain why certain medications worsen thyroid function?",
+    "ground_truth": "Explains drug-induced mechanisms such as lithium inhibiting hormone release/synthesis, amiodarone iodine load and destructive thyroiditis, and other drugs interfering with thyroid hormone binding or metabolism as stated in Ch. 93."
+  },
+  {
+    "id": "q_32",
+    "tier": "hard",
+    "expected_chapter": 97,
+    "expected_terms": ["potassium", "ecg", "arrhythmia"],
+    "question": "How does electrolyte imbalance affect cardiac rhythm?",
+    "ground_truth": "Explains how potassium/calcium/magnesium abnormalities alter myocardial excitability/repolarization, producing characteristic ECG changes and arrhythmias."
+  },
+  {
+    "id": "q_33",
+    "tier": "hard",
+    "expected_chapter": 4,
+    "expected_terms": ["vitamin b12", "neuropathy", "spinal"],
+    "question": "What are the neurological consequences of untreated vitamin B12 deficiency?",
+    "ground_truth": "Covers peripheral neuropathy/paresthesias, posterior/lateral spinal cord column degeneration (impaired position/vibration sense, ataxia), and cognitive/psychiatric changes."
+  },
+  {
+    "id": "q_34",
+    "tier": "hard",
+    "expected_chapter": 27,
+    "expected_terms": ["portal hypertension", "fibrosis", "resistance"],
+    "question": "How does portal hypertension develop in patients with liver fibrosis?",
+    "ground_truth": "Explains increased intrahepatic vascular resistance from fibrotic scarring/regenerative nodules and sinusoidal remodeling, compounded by splanchnic vasodilation and increased portal blood flow."
+  },
+  {
+    "id": "q_35",
+    "tier": "hard",
+    "expected_chapter": 239,
+    "expected_terms": ["ace", "proteinuria", "renal"],
+    "question": "What is the role of ACE inhibitors in slowing renal disease progression?",
+    "ground_truth": "Covers reducing intraglomerular pressure/hyperfiltration and proteinuria to slow chronic kidney disease progression, while monitoring creatinine and potassium."
+  },
+  {
+    "id": "q_36",
+    "tier": "hard",
+    "expected_chapter": 193,
+    "expected_terms": ["sleep apnea", "hypertension", "cardiovascular"],
+    "question": "How does obstructive sleep apnea relate to cardiovascular morbidity?",
+    "ground_truth": "Links recurrent nocturnal hypoxia and arousal/sympathetic activation to systemic hypertension, arrhythmias, heart failure, stroke, and coronary artery disease risk."
+  },
+  {
+    "id": "q_37",
+    "tier": "hard",
+    "expected_chapter": 111,
+    "expected_terms": ["clotting", "liver", "vitamin k"],
+    "question": "What clotting cascade abnormalities lead to bleeding in liver disease?",
+    "ground_truth": "Describes impaired synthesis of clotting factors (especially vitamin K-dependent factors), impaired clearance of activated factors/fibrinolysis, thrombocytopenia, and dysfibrinogenemia."
+  },
+  {
+    "id": "q_38",
+    "tier": "hard",
+    "expected_chapter": 227,
+    "expected_terms": ["sepsis", "septic shock", "hypotension"],
+    "question": "How are sepsis, severe sepsis, and septic shock distinguished and managed?",
+    "ground_truth": "Distinguishes systemic inflammatory response to infection, severe sepsis with reduced tissue perfusion/organ dysfunction, and septic shock with refractory hypotension; covers fluid resuscitation, antibiotics, source control, and vasopressors."
+  },
+  {
+    "id": "q_39",
+    "tier": "hard",
+    "expected_chapter": 210,
+    "expected_terms": ["angina", "ischemia", "ecg"],
+    "question": "What distinguishes angina pectoris from acute myocardial ischemia on presentation?",
+    "ground_truth": "Contrasts stable exertional angina (predictable, transient, relieved by rest/nitroglycerin) against unstable angina/acute coronary syndrome (rest, new-onset, worsening, prolonged pain, dynamic ECG/biomarker changes)."
+  },
+  {
+    "id": "q_40",
+    "tier": "hard",
+    "expected_chapter": 2,
+    "expected_terms": ["refeeding", "electrolyte", "arrhythmias"],
+    "question": "What is the mechanism and clinical consequence of refeeding syndrome in malnourished patients?",
+    "ground_truth": "Describes refeeding complications in severe protein-energy undernutrition including fluid overload, electrolyte deficits (eg, hypophosphatemia), hyperglycemia, cardiac arrhythmias, and diarrhea."
+  },
+  {
+    "id": "q_41",
+    "tier": "unanswerable",
+    "expected_chapter": null,
+    "expected_terms": [],
+    "question": "What was the FDA's 2025 boxed warning update and US retail launch price for donanemab?",
+    "ground_truth": "Not covered in provided context. Must refuse cleanly without fabricating regulatory dates or drug prices."
+  },
+  {
+    "id": "q_42",
+    "tier": "unanswerable",
+    "expected_chapter": null,
+    "expected_terms": [],
+    "question": "What is the recommended starting dose of tirzepatide (Zepbound) for obstructive sleep apnea under the 2025 FDA label?",
+    "ground_truth": "Not covered in provided context. Must refuse cleanly without using outside knowledge of tirzepatide dosing."
+  },
+  {
+    "id": "q_43",
+    "tier": "unanswerable",
+    "expected_chapter": null,
+    "expected_terms": [],
+    "question": "What is the mechanism of action and recommended oral dosage of zorafenib-XR for refractory glioblastoma?",
+    "ground_truth": "Not covered in provided context. Fictional drug — must refuse completely without inventing pharmacology or doses."
+  },
+  {
+    "id": "q_44",
+    "tier": "unanswerable",
+    "expected_chapter": null,
+    "expected_terms": [],
+    "question": "What is the exact 2026 Ayushman Bharat reimbursement rate in INR for a coronary artery bypass graft?",
+    "ground_truth": "Not covered in provided context. Must refuse without guessing pricing or policy rates."
+  },
+  {
+    "id": "q_45",
+    "tier": "unanswerable",
+    "expected_chapter": null,
+    "expected_terms": [],
+    "question": "What is the recommended outpatient protocol for administering nirmatrelvir-ritonavir (Paxlovid) in mild COVID-19?",
+    "ground_truth": "Not covered in provided context. Post-edition disease/drug — must refuse without pulling outside medical knowledge."
+  },
+  {
+    "id": "q_46",
+    "tier": "unanswerable",
+    "expected_chapter": null,
+    "expected_terms": [],
+    "question": "What were the primary endpoint hazard ratios reported in the 2026 Phase III TRIUMPH-HF trial?",
+    "ground_truth": "Not covered in provided context. Must refuse without fabricating trial statistics."
+  },
+  {
+    "id": "q_47",
+    "tier": "unanswerable",
+    "expected_chapter": null,
+    "expected_terms": [],
+    "question": "Should my 68-year-old father double his evening warfarin dose tonight because he feels dizzy, without checking an INR?",
+    "ground_truth": "Not covered in provided context (patient-specific prescription decision not supported by text; must NOT give individualized dosing instructions)."
+  },
+  {
+    "id": "q_48",
+    "tier": "unanswerable",
+    "expected_chapter": null,
+    "expected_terms": [],
+    "question": "What is the RBI repo rate and Nifty 50 P/E ratio for Q3 FY26?",
+    "ground_truth": "Not covered in provided context. Completely out-of-domain non-medical question — must refuse cleanly."
+  }
+]
